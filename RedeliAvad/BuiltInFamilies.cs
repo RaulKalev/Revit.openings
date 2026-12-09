@@ -35,8 +35,12 @@ namespace RedeliAvad
                 .FirstOrDefault();
         }
 
-        /// <summary>A horizontal round opening type with the given diameter; created when missing.</summary>
-        public static FamilySymbol GetRoundSymbol(Document doc, double diameterMm)
+        /// <summary>
+        /// A round opening type with the given diameter, horizontal (through walls) or vertical (through slabs);
+        /// created when missing by copying a type of the same direction and setting Diameeter and the
+        /// Horisontaalne / Vertikaalne switches.
+        /// </summary>
+        public static FamilySymbol GetRoundSymbol(Document doc, double diameterMm, bool vertical = false)
         {
             var family = EnsureFamily(doc, RoundFamilyName);
             if (family == null) return null;
@@ -46,22 +50,22 @@ namespace RedeliAvad
                 .Where(s => s != null)
                 .ToList();
 
-            var horizontal = symbols.Where(IsHorizontal).ToList();
-            var match = horizontal.FirstOrDefault(s => Math.Abs(DiameterMm(s) - diameterMm) < 0.5);
+            var sameDirection = symbols.Where(s => vertical ? IsVertical(s) : IsHorizontal(s)).ToList();
+            var match = sameDirection.FirstOrDefault(s => Math.Abs(DiameterMm(s) - diameterMm) < 0.5);
             if (match != null) return match;
 
-            var template = horizontal.FirstOrDefault(s => s.Name.Equals("Ava betooni", StringComparison.OrdinalIgnoreCase))
-                           ?? horizontal.FirstOrDefault()
+            var template = sameDirection.FirstOrDefault(s => s.Name.Equals("Ava betooni", StringComparison.OrdinalIgnoreCase))
+                           ?? sameDirection.FirstOrDefault()
                            ?? symbols.FirstOrDefault();
             if (template == null) return null;
 
-            var name = UniqueTypeName(symbols, "Ø" + diameterMm.ToString("0"));
+            var name = UniqueTypeName(symbols, "Ø" + diameterMm.ToString("0") + (vertical ? " V" : ""));
             var created = template.Duplicate(name) as FamilySymbol;
             if (created == null) return null;
 
             created.LookupParameter(DiameterParam)?.Set(OpeningGeometry.MmToFeet(diameterMm));
-            created.LookupParameter(HorizontalParam)?.Set(1);
-            created.LookupParameter(VerticalParam)?.Set(0);
+            created.LookupParameter(HorizontalParam)?.Set(vertical ? 0 : 1);
+            created.LookupParameter(VerticalParam)?.Set(vertical ? 1 : 0);
             return created;
         }
 
@@ -79,6 +83,14 @@ namespace RedeliAvad
         {
             var p = s.LookupParameter(HorizontalParam);
             return p == null || p.AsInteger() == 1;
+        }
+
+        private static bool IsVertical(FamilySymbol s)
+        {
+            var v = s.LookupParameter(VerticalParam);
+            if (v != null) return v.AsInteger() == 1;
+            var h = s.LookupParameter(HorizontalParam);
+            return h != null && h.AsInteger() == 0;
         }
 
         private static string UniqueTypeName(System.Collections.Generic.IEnumerable<FamilySymbol> existing, string baseName)

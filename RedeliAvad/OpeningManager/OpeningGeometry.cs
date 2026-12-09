@@ -13,6 +13,19 @@ namespace RedeliAvad
     /// Kept intentionally simple (bounding boxes, centroids, direction vectors) so a more
     /// advanced implementation can be swapped in later without touching callers.
     /// </summary>
+    /// <summary>How a tray crosses a host: where the opening's middle goes and how deep it is.</summary>
+    internal sealed class Penetration
+    {
+        /// <summary>Middle of the crossing, before the PlacementSpec offset (host coordinates).</summary>
+        public XYZ Center { get; set; }
+        /// <summary>Host thickness along the tray, in feet.</summary>
+        public double Thickness { get; set; }
+        /// <summary>Tray goes up/down through a slab (or other host) instead of sideways through a wall.</summary>
+        public bool Vertical { get; set; }
+        /// <summary>Vertical crossings: horizontal unit vector across the tray width (null if unknown).</summary>
+        public XYZ WidthDirection { get; set; }
+    }
+
     internal static class OpeningGeometry
     {
         // ---------- solids / boxes ----------
@@ -44,6 +57,95 @@ namespace RedeliAvad
                 }
             }
             return best;
+        }
+
+        /// <summary>
+        /// Solid of a linked host element. Like <see cref="GetMainSolid"/>, but also reads elements that were
+        /// imported or exported badly: IFC proxies and DirectShapes made of meshes (turned into a solid) and
+        /// generic models made of several solids (united, so layered walls keep their full thickness).
+        /// Native walls, beams and floors give the same solid as before.
+        /// </summary>
+        public static Solid GetHostSolid(Element e)
+        {
+            if (e == null) return null;
+            var opt = new Options { ComputeReferences = false, DetailLevel = ViewDetailLevel.Fine };
+            GeometryElement geo = null;
+            try { geo = e.get_Geometry(opt); } catch { }
+            if (geo == null) return null;
+
+            var solids = new List<Solid>();
+            var meshes = new List<Mesh>();
+            CollectGeometry(geo, solids, meshes);
+
+            solids = solids.Where(x => x != null && x.Volume > 1e-9).OrderByDescending(x => x.Volume).ToList();
+            var native = e is Wall || e is Floor || e is RoofBase ||
+                         (e is FamilyInstance && HostCategories.IsWallOrBeam(e));
+            if (solids.Count > 0)
+            {
+                if (native || solids.Count == 1) return solids[0];
+                return UniteOrLargest(solids);
+            }
+
+            // Only meshes (typical for IFC links and DirectShapes): build closed solids from them.
+            var fromMeshes = meshes.Select(MeshToSolid).Where(x => x != null && x.Volume > 1e-9)
+                                   .OrderByDescending(x => x.Volume).ToList();
+            if (fromMeshes.Count == 0) return null;
+            return fromMeshes.Count == 1 ? fromMeshes[0] : UniteOrLargest(fromMeshes);
+        }
+
+        private static void CollectGeometry(GeometryElement geo, List<Solid> solids, List<Mesh> meshes)
+        {
+            foreach (var obj in geo)
+            {
+                if (obj is Solid s) solids.Add(s);
+                else if (obj is Mesh m) meshes.Add(m);
+                else if (obj is GeometryInstance gi)
+                {
+                    GeometryElement sym = null;
+                    try { sym = gi.GetInstanceGeometry(); } catch { }
+                    if (sym != null) CollectGeometry(sym, solids, meshes);
+                }
+            }
+        }
+
+        private static Solid UniteOrLargest(List<Solid> solids)
+        {
+            var result = solids[0];
+            for (int i = 1; i < solids.Count && i < 50; i++)
+            {
+                try
+                {
+                    var u = BooleanOperationsUtils.ExecuteBooleanOperation(result, solids[i], BooleanOperationsType.Union);
+                    if (u != null && u.Volume >= result.Volume - 1e-9) result = u;
+                }
+                catch { /* keep what we have */ }
+            }
+            return result;
+        }
+
+        /// <summary>Closed triangle mesh → solid; null when the mesh is open or too large.</summary>
+        public static Solid MeshToSolid(Mesh mesh)
+        {
+            if (mesh == null || mesh.NumTriangles < 4 || mesh.NumTriangles > 20000) return null;
+            try
+            {
+                var b = new TessellatedShapeBuilder();
+                b.OpenConnectedFaceSet(true);
+                for (int i = 0; i < mesh.NumTriangles; i++)
+                {
+                    var tri = mesh.get_Triangle(i);
+                    var pts = new List<XYZ> { tri.get_Vertex(0), tri.get_Vertex(1), tri.get_Vertex(2) };
+                    b.AddFace(new TessellatedFace(pts, ElementId.InvalidElementId));
+                }
+                b.CloseConnectedFaceSet();
+                b.Target = TessellatedShapeBuilderTarget.Solid;
+                b.Fallback = TessellatedShapeBuilderFallback.Abort;
+                b.Build();
+                var r = b.GetBuildResult();
+                if (r == null || r.Outcome == TessellatedShapeBuilderOutcome.Nothing) return null;
+                return r.GetGeometricalObjects().OfType<Solid>().OrderByDescending(x => x.Volume).FirstOrDefault();
+            }
+            catch { return null; }
         }
 
         public static BoundingBoxXYZ ComputeBoundingBox(Solid s)
@@ -181,14 +283,14 @@ namespace RedeliAvad
         // ---------- penetration point ----------
 
         /// <summary>
-        /// Expected penetration point = centroid of the boolean intersection of the source and host
-        /// solids (both in host coordinates). Falls back to the midpoint of the source curve segment
-        /// clipped by the host bounding box. Returns null when the elements no longer intersect.
+        /// Expected penetration point (see <see cref="ComputePenetration"/>), with both elements read fresh.
+        /// For horizontal trays through walls and beams it falls back to the midpoint of the source curve clipped
+        /// by the host box, as before. Returns null when the elements no longer cross.
         /// </summary>
         public static XYZ ComputeExpectedPenetrationPoint(Element source, Transform sourceToHost, Element host, Transform hostToHost)
         {
             var srcSolid = GetTransformedSolid(source, sourceToHost);
-            var hostSolid = GetTransformedSolid(host, hostToHost);
+            var hostSolid = GetTransformedHostSolid(host, hostToHost);
 
             if (srcSolid != null && hostSolid != null)
             {
@@ -196,21 +298,12 @@ namespace RedeliAvad
                 var b = ComputeBoundingBox(hostSolid);
                 if (!BboxIntersects(a, b)) return null;
 
-                Solid inter = null;
-                try
-                {
-                    inter = BooleanOperationsUtils.ExecuteBooleanOperation(srcSolid, hostSolid, BooleanOperationsType.Intersect);
-                }
-                catch { /* robustly ignore, use fallback below */ }
-
-                if (inter != null && inter.Volume > 1e-12)
-                {
-                    var c = SafeCentroid(inter);
-                    if (c != null) return c;
-                }
+                var pen = ComputePenetration(source, srcSolid, sourceToHost, host, hostSolid);
+                if (pen != null) return pen.Center;
+                if (HostCategories.NeedsPlateCheck(host) || IsVerticalSource(source, sourceToHost)) return null;
             }
 
-            // Fallback: clip the source location curve by the host box and take the midpoint.
+            // Fallback (walls/beams): clip the source location curve by the host box and take the midpoint.
             var hostBox = GetElementBox(host, hostToHost);
             var lc = source?.Location as LocationCurve;
             if (hostBox != null && lc != null && lc.Curve != null)
@@ -227,21 +320,248 @@ namespace RedeliAvad
             return null;
         }
 
-        /// <summary>Wall thickness measured from the intersection solid (min plan extent), in feet; NaN when unavailable.</summary>
+        /// <summary>Host thickness through which the opening goes, in feet; NaN when unavailable.</summary>
         public static double MeasureIntersectionThickness(Element source, Transform sourceToHost, Element host, Transform hostToHost)
         {
             var srcSolid = GetTransformedSolid(source, sourceToHost);
-            var hostSolid = GetTransformedSolid(host, hostToHost);
+            var hostSolid = GetTransformedHostSolid(host, hostToHost);
             if (srcSolid == null || hostSolid == null) return double.NaN;
+            var pen = ComputePenetration(source, srcSolid, sourceToHost, host, hostSolid);
+            return pen != null ? pen.Thickness : double.NaN;
+        }
 
+        public static bool IsVerticalSource(Element source, Transform sourceToHost)
+        {
+            var d = GetDirection(source, sourceToHost);
+            return d != null && Math.Abs(d.Z) > VerticalZ;
+        }
+
+        /// <summary>A tray whose run is steeper than this (|dir.Z|) goes through slabs, not walls.</summary>
+        public const double VerticalZ = 0.7;
+
+        /// <summary>
+        /// Where and how a tray crosses a host. Rules, in order:
+        ///  - Horizontal tray through a wall or beam: the original behaviour — centre of the tray/host overlap,
+        ///    thickness = its smaller plan extent.
+        ///  - Anything else (vertical trays, slabs, generic models, walls exported as other categories): the tray
+        ///    must come into the host from outside, and the host must be plate-like along the tray (at most
+        ///    <see cref="HostCategories.MaxPlateThicknessMm"/> thick there). The opening spans the host's full
+        ///    thickness along the tray and is centred in it, so a riser split at the slab still gets one opening.
+        /// Returns null when the elements don't cross (or only touch / run along each other).
+        /// </summary>
+        public static Penetration ComputePenetration(Element source, Solid srcSolid, Transform sourceToHost, Element host, Solid hostSolid)
+        {
+            if (srcSolid == null || hostSolid == null) return null;
+            Solid inter = null;
+            try { inter = BooleanOperationsUtils.ExecuteBooleanOperation(srcSolid, hostSolid, BooleanOperationsType.Intersect); }
+            catch { /* robustly ignore */ }
+            if (inter == null || inter.Volume <= 1e-12) return null;
+
+            var centroid = SafeCentroid(inter);
+            if (centroid == null) return null;
+            var ibb = ComputeBoundingBox(inter);
+            double dx = ibb.Max.X - ibb.Min.X, dy = ibb.Max.Y - ibb.Min.Y;
+
+            var dir = GetDirection(source, sourceToHost);
+            var vertical = dir != null ? Math.Abs(dir.Z) > VerticalZ : HostCategories.IsFloorLike(host);
+
+            if (!vertical && !HostCategories.NeedsPlateCheck(host))
+                return new Penetration { Center = centroid, Thickness = Math.Min(dx, dy), Vertical = false };
+
+            XYZ axis;
+            if (vertical) axis = XYZ.BasisZ;
+            else if (dir != null && new XYZ(dir.X, dir.Y, 0).GetLength() > 1e-6) axis = new XYZ(dir.X, dir.Y, 0).Normalize();
+            else axis = dx < dy ? XYZ.BasisX : XYZ.BasisY;
+
+            var c0 = centroid.DotProduct(axis);
+            var span = HostSpanAlong(hostSolid, centroid, axis) ?? ProjectSpan(inter, axis);
+            var srcSpan = ProjectSpan(srcSolid, axis);
+            if (span == null || srcSpan == null) return null;
+            double lo = span.Item1, hi = span.Item2;
+
+            // The tray must enter from outside: a tray lying on a slab or running inside an element isn't a crossing.
+            var tol = MmToFeet(2.0);
+            if (!(srcSpan.Item1 < lo - tol || srcSpan.Item2 > hi + tol)) return null;
+
+            var thickness = hi - lo;
+            if (thickness <= MmToFeet(1.0) || thickness > MmToFeet(HostCategories.MaxPlateThicknessMm)) return null;
+
+            return new Penetration
+            {
+                Center = centroid + axis * ((lo + hi) / 2.0 - c0),
+                Thickness = thickness,
+                Vertical = vertical,
+                WidthDirection = vertical ? GetWidthDirection(source, sourceToHost, inter) : null
+            };
+        }
+
+        /// <summary>
+        /// Extent (min, max of p·axis) of the host along a line through <paramref name="through"/>: a thin probe
+        /// prism is cut by the host and the piece containing the point is measured. Null when the probe misses.
+        /// </summary>
+        private static Tuple<double, double> HostSpanAlong(Solid host, XYZ through, XYZ axis)
+        {
             try
             {
-                var inter = BooleanOperationsUtils.ExecuteBooleanOperation(srcSolid, hostSolid, BooleanOperationsType.Intersect);
-                if (inter == null || inter.Volume <= 1e-12) return double.NaN;
-                var bb = ComputeBoundingBox(inter);
-                return Math.Min(bb.Max.X - bb.Min.X, bb.Max.Y - bb.Min.Y);
+                var hb = host.GetBoundingBox();
+                var L = (hb.Max - hb.Min).GetLength() + 1.0;
+                var u = axis.CrossProduct(Math.Abs(axis.Z) < 0.9 ? XYZ.BasisZ : XYZ.BasisX).Normalize();
+                var v = axis.CrossProduct(u).Normalize();
+                var h = MmToFeet(1.0);
+                var o = through - axis * L;
+                var p0 = o - u * h - v * h; var p1 = o + u * h - v * h;
+                var p2 = o + u * h + v * h; var p3 = o - u * h + v * h;
+                var loop = new CurveLoop();
+                loop.Append(Line.CreateBound(p0, p1));
+                loop.Append(Line.CreateBound(p1, p2));
+                loop.Append(Line.CreateBound(p2, p3));
+                loop.Append(Line.CreateBound(p3, p0));
+                var probe = GeometryCreationUtilities.CreateExtrusionGeometry(new List<CurveLoop> { loop }, axis, 2.0 * L);
+                var cut = BooleanOperationsUtils.ExecuteBooleanOperation(probe, host, BooleanOperationsType.Intersect);
+                if (cut == null || cut.Volume <= 1e-12) return null;
+
+                IList<Solid> pieces;
+                try { pieces = SolidUtils.SplitVolumes(cut); } catch { pieces = new List<Solid> { cut }; }
+
+                var c0 = through.DotProduct(axis);
+                Tuple<double, double> best = null;
+                double bestGap = double.MaxValue;
+                foreach (var piece in pieces)
+                {
+                    var sp = ProjectSpan(piece, axis);
+                    if (sp == null) continue;
+                    var gap = c0 < sp.Item1 ? sp.Item1 - c0 : (c0 > sp.Item2 ? c0 - sp.Item2 : 0.0);
+                    if (gap < bestGap) { bestGap = gap; best = sp; }
+                }
+                return best;
             }
-            catch { return double.NaN; }
+            catch { return null; }
+        }
+
+        /// <summary>(min, max) of p·axis over the solid's vertices.</summary>
+        private static Tuple<double, double> ProjectSpan(Solid s, XYZ axis)
+        {
+            double lo = double.MaxValue, hi = double.MinValue;
+            foreach (Face f in s.Faces)
+            {
+                Mesh m = null;
+                try { m = f.Triangulate(); } catch { }
+                if (m == null) continue;
+                for (int i = 0; i < m.Vertices.Count; i++)
+                {
+                    var d = m.Vertices[i].DotProduct(axis);
+                    if (d < lo) lo = d;
+                    if (d > hi) hi = d;
+                }
+            }
+            return lo <= hi ? Tuple.Create(lo, hi) : null;
+        }
+
+        /// <summary>
+        /// Horizontal unit vector across a vertical tray's width (from its rectangular connector), checked against
+        /// the tray's plan extents so width and height are never swapped. Null when unknown.
+        /// </summary>
+        public static XYZ GetWidthDirection(Element source, Transform sourceToHost, Solid overlap = null)
+        {
+            XYZ w = null;
+            try
+            {
+                ConnectorManager cm = (source as MEPCurve)?.ConnectorManager ?? (source as FamilyInstance)?.MEPModel?.ConnectorManager;
+                if (cm != null)
+                {
+                    foreach (Connector c in cm.Connectors)
+                    {
+                        if (c.Shape != ConnectorProfileType.Rectangular) continue;
+                        var x = c.CoordinateSystem.BasisX;
+                        if (sourceToHost != null && !sourceToHost.IsIdentity) x = sourceToHost.OfVector(x);
+                        var flat = new XYZ(x.X, x.Y, 0);
+                        if (flat.GetLength() > 0.5) { w = flat.Normalize(); break; }
+                    }
+                }
+            }
+            catch { }
+
+            var widthFt = GetDoubleParam(source, "Width");
+            var heightFt = GetDoubleParam(source, "Height");
+            if (overlap == null && IsVerticalSource(source, sourceToHost))
+                overlap = GetTransformedSolid(source, sourceToHost); // a riser's own plan extents are width × height
+            if (overlap == null || double.IsNaN(widthFt) || double.IsNaN(heightFt) || Math.Abs(widthFt - heightFt) < MmToFeet(5))
+                return w;
+
+            // Measure the overlap across w and across the other horizontal direction; swap if they don't match.
+            if (w == null) w = XYZ.BasisX;
+            var across = XYZ.BasisZ.CrossProduct(w).Normalize();
+            var sw = ProjectSpan(overlap, w);
+            var sa = ProjectSpan(overlap, across);
+            if (sw == null || sa == null) return w;
+            var ew = sw.Item2 - sw.Item1;
+            var ea = sa.Item2 - sa.Item1;
+            var fits = Math.Abs(ew - widthFt) + Math.Abs(ea - heightFt);
+            var swapped = Math.Abs(ew - heightFt) + Math.Abs(ea - widthFt);
+            return swapped < fits ? across : w;
+        }
+
+        public static Solid GetTransformedHostSolid(Element e, Transform t)
+        {
+            var s = GetHostSolid(e);
+            if (s == null || s.Volume <= 1e-9) return null;
+            if (t == null || t.IsIdentity) return s;
+            try { return SolidUtils.CreateTransformed(s, t); }
+            catch { return null; }
+        }
+
+        // ---------- opening instance: size + orientation ----------
+
+        /// <summary>
+        /// Writes the opening size. Width runs across the tray, Height across the tray's height, Depth through the
+        /// host. The built-in Ava is a box (Width = local Y, Height = Z, Depth = local X, origin in the middle), so a
+        /// vertical opening through a slab stores the tray height in Depth and the slab thickness in Height.
+        /// Round openings take their diameter from the type and only get Depth.
+        /// </summary>
+        public static void SetOpeningSize(FamilyInstance fi, PlacementSpec spec, double widthFt, double heightFt, double depthFt)
+        {
+            var round = spec != null && spec.IsRound;
+            var vertical = spec != null && spec.Vertical;
+            if (!round)
+            {
+                if (widthFt > 1e-6) SetDoubleParam(fi, "Width", widthFt);
+                if (heightFt > 1e-6) SetDoubleParam(fi, vertical ? "Depth" : "Height", heightFt);
+            }
+            if (depthFt > 1e-6) SetDoubleParam(fi, (vertical && !round) ? "Height" : "Depth", depthFt);
+        }
+
+        /// <summary>Reads the opening size in the same terms as <see cref="SetOpeningSize"/> (feet, NaN if missing).</summary>
+        public static void ReadOpeningSize(FamilyInstance fi, PlacementSpec spec, out double widthFt, out double heightFt, out double depthFt)
+        {
+            var vertical = spec != null && spec.Vertical && !spec.IsRound;
+            widthFt = GetDoubleParam(fi, "Width");
+            heightFt = GetDoubleParam(fi, vertical ? "Depth" : "Height");
+            depthFt = GetDoubleParam(fi, vertical ? "Height" : "Depth");
+        }
+
+        /// <summary>
+        /// Turns a freshly placed opening (no rotation yet) to its tray: horizontal openings face along the run,
+        /// vertical ones put their Width across the tray width.
+        /// </summary>
+        public static void OrientOpening(Document doc, FamilyInstance fi, XYZ pivot, Element source, Transform sourceToHost, PlacementSpec spec)
+        {
+            double angle;
+            if (spec != null && spec.Vertical)
+            {
+                if (spec.IsRound) return;
+                var w = GetWidthDirection(source, sourceToHost);
+                if (w == null) return;
+                angle = Math.Atan2(w.Y, w.X) - Math.PI / 2.0; // local Y (Width) → across the tray
+            }
+            else
+            {
+                var dir = GetDirection(source, sourceToHost);
+                if (dir == null || Math.Abs(dir.Z) >= 0.99) return;
+                angle = Math.Atan2(dir.Y, dir.X);
+            }
+            if (Math.Abs(angle) < 1e-9) return;
+            var axis = Line.CreateBound(pivot, pivot + XYZ.BasisZ);
+            try { ElementTransformUtils.RotateElement(doc, fi.Id, axis, angle); } catch { }
         }
 
         public static Solid GetTransformedSolid(Element e, Transform t)

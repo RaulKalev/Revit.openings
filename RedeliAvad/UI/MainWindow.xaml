@@ -241,7 +241,7 @@
                             <Button
                                 Click="Run_Click"
                                 Style="{StaticResource Button.Secondary}"
-                                ToolTip="{local:Tr 'Leia kõik kohad, kus kaablirennid läbivad seinu või talasid, ja loo neisse avad'}">
+                                ToolTip="{local:Tr 'Leia kõik kohad, kus kaablirennid läbivad seinu, talasid või vahelagesid, ja loo neisse avad'}">
                                 <StackPanel Orientation="Horizontal">
                                     <materialDesign:PackIcon Kind="VectorIntersection" Style="{StaticResource ButtonIconLabel}" />
                                     <TextBlock Text="{local:Tr 'Loo kõik avad'}" />
@@ -354,17 +354,58 @@
                         <StackPanel x:Name="ModelSection">
                         <TextBlock Style="{StaticResource SectionCaption}" Text="{local:Tr '1. Mudel'}" />
                         <Border Style="{StaticResource Card}">
-                            <DockPanel>
-                                <TextBlock Style="{StaticResource FormLabel}" Text="{local:Tr 'Seinad ja talad'}" />
-                                <ComboBox
-                                    x:Name="LinkCombo"
-                                    AutomationProperties.Name="Linked model containing walls"
-                                    DisplayMemberPath="Name"
-                                    Style="{StaticResource Input.Combo}"
-                                    ToolTip="{local:Tr 'Lingitud mudel, mille seinte ja talade ristumistesse avad luuakse'}" />
-                            </DockPanel>
+                            <StackPanel>
+                                <DockPanel>
+                                    <TextBlock Style="{StaticResource FormLabel}" Text="{local:Tr 'Lingitud mudel'}" />
+                                    <ComboBox
+                                        x:Name="LinkCombo"
+                                        AutomationProperties.Name="Linked model containing walls and slabs"
+                                        DisplayMemberPath="Name"
+                                        Style="{StaticResource Input.Combo}"
+                                        ToolTip="{local:Tr 'Lingitud mudel, mille elementidesse avad luuakse'}" />
+                                </DockPanel>
+                                <Border Style="{StaticResource RowSeparator}" />
+                                <TextBlock
+                                    Margin="0,0,0,4"
+                                    Style="{StaticResource Type.Caption}"
+                                    Text="{local:Tr 'Avad tehakse elementidesse:'}" />
+                                <UniformGrid Columns="2">
+                                    <CheckBox
+                                        x:Name="HostWallsCheck"
+                                        Margin="0,2,8,2"
+                                        AutomationProperties.Name="Walls"
+                                        Content="{local:Tr 'Seinad'}"
+                                        IsChecked="True"
+                                        Style="{StaticResource Input.Check}"
+                                        ToolTip="{local:Tr 'Seinad – horisontaalsed redelid läbi seina'}" />
+                                    <CheckBox
+                                        x:Name="HostBeamsCheck"
+                                        Margin="0,2,0,2"
+                                        AutomationProperties.Name="Beams"
+                                        Content="{local:Tr 'Talad'}"
+                                        IsChecked="True"
+                                        Style="{StaticResource Input.Check}"
+                                        ToolTip="{local:Tr 'Konstruktsiooni talad (Structural Framing)'}" />
+                                    <CheckBox
+                                        x:Name="HostFloorsCheck"
+                                        Margin="0,2,8,2"
+                                        AutomationProperties.Name="Slabs and floors"
+                                        Content="{local:Tr 'Vahelaed'}"
+                                        IsChecked="True"
+                                        Style="{StaticResource Input.Check}"
+                                        ToolTip="{local:Tr 'Vahelaed, põrandad, katused ja vundamendiplaadid – vertikaalsed redelid läbi plaadi'}" />
+                                    <CheckBox
+                                        x:Name="HostOtherCheck"
+                                        Margin="0,2,0,2"
+                                        AutomationProperties.Name="Generic models"
+                                        Content="{local:Tr 'Üldmudelid'}"
+                                        IsChecked="True"
+                                        Style="{StaticResource Input.Check}"
+                                        ToolTip="{local:Tr 'Valesti eksporditud seinad ja plaadid (nt IFC-st tulnud Generic Models). Ava tehakse ainult siis, kui redel läbib õhukest elementi; ava- ja hülsiperekonnad jäetakse vahele.'}" />
+                                </UniformGrid>
+                            </StackPanel>
                         </Border>
-                        <TextBlock Style="{StaticResource SectionHelp}" Text="{local:Tr 'Vali arhitektuuri või konstruktsiooni link. Avad tehakse sinna, kus selle faili kaablirennid läbivad selle mudeli seinu või talasid.'}" />
+                        <TextBlock Style="{StaticResource SectionHelp}" Text="{local:Tr 'Vali arhitektuuri või konstruktsiooni link. Avad tehakse sinna, kus selle faili kaablirennid läbivad valitud elemente – ka vertikaalsed redelid läbi vahelae.'}" />
                         </StackPanel>
 
                         <!--  2. Shape  -->
@@ -645,7 +686,7 @@
                                 </StackPanel>
                             </Grid>
                         </Border>
-                        <TextBlock Style="{StaticResource SectionHelp}" Text="{local:Tr 'Varu lisatakse redeli mõõtudele. Sügavus on seina paksus pluss varu mõlemal pool.'}" />
+                        <TextBlock Style="{StaticResource SectionHelp}" Text="{local:Tr 'Varu lisatakse redeli mõõtudele. Sügavus on seina või vahelae paksus pluss varu mõlemal pool.'}" />
 
                         <!--  Created openings  -->
                         <StackPanel x:Name="CreatedSection">

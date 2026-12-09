@@ -154,6 +154,11 @@ namespace RedeliAvad
                 AddBelowCheck.Checked += (_, __) => { UpdateAlignHelp(); SaveSettings(); };
                 AddBelowCheck.Unchecked += (_, __) => { UpdateAlignHelp(); SaveSettings(); };
                 RoundGapCheck.Checked += (_, __) => SaveSettings();
+                foreach (var hc in HostChecks)
+                {
+                    hc.Checked += (_, __) => SaveSettings();
+                    hc.Unchecked += (_, __) => SaveSettings();
+                }
                 RoundGapCheck.Unchecked += (_, __) => SaveSettings();
                 foreach (var box in ProjectMmBoxes) box.LostFocus += (_, __) => SaveSettings();
             }
@@ -177,6 +182,14 @@ namespace RedeliAvad
         }
 
         private Document CurrentDoc => _doc ?? _uiDoc?.Document;
+
+        private IEnumerable<CheckBox> HostChecks => new[] { HostWallsCheck, HostBeamsCheck, HostFloorsCheck, HostOtherCheck };
+
+        private HostKinds SelectedHosts =>
+            (HostWallsCheck.IsChecked == true ? HostKinds.Walls : HostKinds.None) |
+            (HostBeamsCheck.IsChecked == true ? HostKinds.Beams : HostKinds.None) |
+            (HostFloorsCheck.IsChecked == true ? HostKinds.Floors : HostKinds.None) |
+            (HostOtherCheck.IsChecked == true ? HostKinds.Other : HostKinds.None);
 
         private IEnumerable<TextBox> ProjectMmBoxes => new[] { WidthExtensionBox, DepthExtensionBox, HeightExtensionBox, BelowBox, DiameterBox, RoundGapBox };
 
@@ -212,6 +225,11 @@ namespace RedeliAvad
                 LinkCombo.SelectedItem = link;
             }
 
+            HostWallsCheck.IsChecked = s.HostWalls;
+            HostBeamsCheck.IsChecked = s.HostBeams;
+            HostFloorsCheck.IsChecked = s.HostFloors;
+            HostOtherCheck.IsChecked = s.HostOther;
+
             ShapeRectTile.IsChecked = s.Shape == OpeningShapeKind.Rectangular;
             ShapeRoundTile.IsChecked = s.Shape == OpeningShapeKind.Round;
             DiameterBox.Text = s.RoundDiameterMm.ToString("0.##");
@@ -241,6 +259,10 @@ namespace RedeliAvad
             s.LinkUniqueId = link?.UniqueId;
             s.LinkName = link?.Name;
             s.Shape = ShapeRoundTile.IsChecked == true ? OpeningShapeKind.Round : OpeningShapeKind.Rectangular;
+            s.HostWalls = HostWallsCheck.IsChecked == true;
+            s.HostBeams = HostBeamsCheck.IsChecked == true;
+            s.HostFloors = HostFloorsCheck.IsChecked == true;
+            s.HostOther = HostOtherCheck.IsChecked == true;
             s.Alignment = AlignCenter.IsChecked == true ? OpeningAlignment.Center : OpeningAlignment.Bottom;
             s.AddBelow = AddBelowCheck.IsChecked == true;
             s.RoundGap = RoundGapCheck.IsChecked == true;
@@ -618,7 +640,7 @@ namespace RedeliAvad
             ShowSheet(new SheetRequest
             {
                 Title = L.T("Kuidas see töötab"),
-                Message = L.T("1. Vali mudel, mille seintesse ja taladesse avad tulevad.\n\n" +
+                Message = L.T("1. Vali mudel ja elemendid (seinad, talad, vahelaed), millesse avad tulevad.\n\n" +
                               "2. Vali ava kuju: ristkülik või ümarad avad. Perekonnad on pluginas kaasas.\n\n" +
                               "3. Vali, kas ava joondub redeli põhjaga või on keskel, ja kui palju varu lisada.\n\n" +
                               "4. Vajuta „Loo kõik avad“ (või vali enne Revitis mõned redelid ja vajuta „Loo valitud“).\n\n" +
@@ -696,8 +718,14 @@ namespace RedeliAvad
             {
                 ShowResult(LinkCombo.Items.Count == 0
                     ? L.T("Projektis pole laaditud linke. Lingi arhitektuuri või konstruktsiooni mudel ja ava aken uuesti.")
-                    : L.T("Vali mudel, mille seintesse avad tulevad."), true);
+                    : L.T("Vali mudel, mille elementidesse avad tulevad."), true);
                 LinkCombo.Focus();
+                return;
+            }
+            if (SelectedHosts == HostKinds.None)
+            {
+                ShowResult(L.T("Vali vähemalt üks elemenditüüp, millesse avad teha."), true);
+                HostWallsCheck.Focus();
                 return;
             }
 
@@ -728,6 +756,7 @@ namespace RedeliAvad
 
             _handler.UiDoc = _uiDoc ?? new UIDocument(doc);
             _handler.SelectedLink = link;
+            _handler.Hosts = SelectedHosts;
             _handler.Symbol = custom;
             _handler.Shape = round ? OpeningShapeKind.Round : OpeningShapeKind.Rectangular;
             _handler.Alignment = AlignCenter.IsChecked == true ? OpeningAlignment.Center : OpeningAlignment.Bottom;

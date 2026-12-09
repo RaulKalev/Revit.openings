@@ -30,6 +30,8 @@ namespace RedeliAvad
         public double ExtHeight { get; set; } = 0.0; // feet, per side (above only when bottom-aligned)
         public ICollection<ElementId> SelectedTrayIds { get; set; }
         public bool UseSelectedOnly { get; set; } = false;
+        /// <summary>Which kinds of linked elements get openings (walls, beams, slabs, generic models).</summary>
+        public HostKinds Hosts { get; set; } = HostKinds.All;
 
         /// <summary>Saved into the project inside the placement transaction (no extra undo step).</summary>
         public ProjectSettings SettingsToStore { get; set; }
@@ -118,12 +120,15 @@ namespace RedeliAvad
                 return;
             }
 
-            // 2) Link walls + structural framing -> solids (transformed to host)
-            var hostFilter = new LogicalOrFilter(
-                new ElementCategoryFilter(BuiltInCategory.OST_Walls),
-                new ElementCategoryFilter(BuiltInCategory.OST_StructuralFraming));
+            // 2) Link hosts (walls, beams, slabs, generic models – as chosen) -> solids (transformed to host)
+            var hostFilter = HostCategories.Filter(Hosts);
+            if (hostFilter == null)
+            {
+                Notify(L.T("Vali vähemalt üks elemenditüüp, millesse avad teha."), true);
+                return;
+            }
 
-            // Only walls/beams near the trays: the trays' overall box, taken into the link's coordinates.
+            // Only hosts near the trays: the trays' overall box, taken into the link's coordinates.
             // (Faster on big links and on "selected only" runs; anything outside that box can't be crossed.)
             var trayBoxes = traySolids.Select(ts => SolidBox(ts.Solid)).ToList();
             var nearTrays = TraysOutlineInLink(trayBoxes, linkToHost.Inverse);
@@ -131,26 +136,16 @@ namespace RedeliAvad
                 .WherePasses(hostFilter)
                 .WhereElementIsNotElementType();
             if (nearTrays != null) hostCollector = hostCollector.WherePasses(new BoundingBoxIntersectsFilter(nearTrays));
-            var hostElements = hostCollector.ToElements().ToList();
-
-            if (hostElements.Count == 0)
-            {
-                // Fallback for quirky IFC categorization
-                hostElements = new FilteredElementCollector(linkDoc)
-                    .WhereElementIsNotElementType()
-                    .ToElements()
-                    .Where(el => el.IsCategory(BuiltInCategory.OST_Walls) ||
-                                 el.IsCategory(BuiltInCategory.OST_StructuralFraming))
-                    .ToList();
-            }
+            // Generic models in a link are often its own openings/sleeves: never cut into those.
+            var hostElements = hostCollector.ToElements()
+                .Where(el => !el.IsCategory(BuiltInCategory.OST_GenericModel) || !HostCategories.LooksLikeOpening(el))
+                .ToList();
 
             var hostSolids = new List<(Element Host, Solid Solid)>();
             var hostBoxes = new List<BoundingBoxXYZ>();
             foreach (var w in hostElements)
             {
-                var s = GetMainSolid(w);
-                if (s == null || s.Volume <= 1e-9) continue;
-                var st = SolidUtils.CreateTransformed(s, linkToHost);
+                var st = OpeningGeometry.GetTransformedHostSolid(w, linkToHost); // also mesh-only IFC elements
                 if (st != null && st.Volume > 1e-9)
                 {
                     hostSolids.Add((w, st));
@@ -160,7 +155,7 @@ namespace RedeliAvad
 
             if (hostSolids.Count == 0)
             {
-                Notify(L.T("Lingitud mudelist ei leitud seinu ega talasid. Kontrolli, kas valisid õige mudeli."), true);
+                Notify(L.T("Lingitud mudelist ei leitud kaablirennide lähedalt valitud elemente. Kontrolli, kas valisid õige mudeli."), true);
                 return;
             }
 
@@ -175,7 +170,7 @@ namespace RedeliAvad
             {
                 t.Start();
 
-                var symbol = ResolveSymbol(doc);
+                var symbol = ResolveSymbol(doc, false);
                 if (symbol == null)
                 {
                     t.RollBack();
@@ -211,27 +206,26 @@ namespace RedeliAvad
                         var hostElem = hostSolids[hi].Host;
                         var hostS = hostSolids[hi].Solid;
 
-                        Solid intersect = null;
-                        try
+                        // Horizontal trays through walls/beams: centre of the overlap, plan thickness (as before).
+                        // Vertical trays and slabs/generic models: full host thickness, only real pass-throughs.
+                        var pen = OpeningGeometry.ComputePenetration(tray, traySolid, null, hostElem, hostS);
+                        if (pen == null) continue;
+
+                        var trayCenter = pen.Center;
+                        double wallThickness = pen.Thickness; // feet
+                        var vertical = pen.Vertical;
+
+                        var useSymbol = symbol;
+                        if (vertical && isRound && Symbol == null)
                         {
-                            intersect = BooleanOperationsUtils.ExecuteBooleanOperation(
-                                traySolid, hostS, BooleanOperationsType.Intersect);
+                            useSymbol = ResolveSymbol(doc, true) ?? symbol;
+                            if (!useSymbol.IsActive) { useSymbol.Activate(); doc.Regenerate(); }
                         }
-                        catch { /* robustly ignore */ }
-
-                        if (intersect == null || intersect.Volume <= 1e-12) continue;
-
-                        var trayCenter = SafeCentroid(intersect);
-                        if (trayCenter == null) continue;
-
-                        // Wall thickness from the intersection (plan thickness).
-                        var ibb = ComputeBoundingBox(intersect);
-                        double wallThickness = Math.Min(ibb.Max.X - ibb.Min.X, ibb.Max.Y - ibb.Min.Y); // feet
 
                         for (int i = 0; i < count; i++)
                         {
-                            var spec = BuildSpec(i, count, isRound ? rowOffsets[i] : 0.0);
-                            var pt = trayCenter + spec.CenterOffset(trayHeightMm, trayDir);
+                            var spec = BuildSpec(i, count, isRound ? rowOffsets[i] : 0.0, vertical);
+                            var pt = trayCenter + spec.CenterOffset(trayHeightMm, trayDir, pen.WidthDirection);
 
                             if (SkipDuplicates && placedGrid.AnyWithin(pt, ProximityTol))
                             {
@@ -244,18 +238,20 @@ namespace RedeliAvad
                                 continue;
                             }
 
-                            Level level = TryGetElementLevel(doc, tray) ?? NearestLevel(levels, pt);
+                            // A riser spans storeys: its opening belongs to the slab's level, not the tray's.
+                            Level level = (vertical ? null : TryGetElementLevel(doc, tray)) ?? NearestLevel(levels, pt);
 
                             var fi = (level != null)
-                                ? doc.Create.NewFamilyInstance(pt, symbol, level, StructuralType.NonStructural)
-                                : doc.Create.NewFamilyInstance(pt, symbol, StructuralType.NonStructural);
+                                ? doc.Create.NewFamilyInstance(pt, useSymbol, level, StructuralType.NonStructural)
+                                : doc.Create.NewFamilyInstance(pt, useSymbol, StructuralType.NonStructural);
 
                             PlacementHelpers.SetLevelAndOffset(fi, level ?? NearestLevel(levels, pt), pt.Z);
-                            TryRotateToTrayDirection(doc, tray, fi, pt);
+                            OpeningGeometry.OrientOpening(doc, fi, pt, tray, null, spec);
 
                             // Width  = tray width  + 2 × width clearance
-                            // Depth  = wall thickness + 2 × depth clearance
+                            // Depth  = host thickness + 2 × depth clearance (through the wall / slab)
                             // Height = tray height + clearance above + clearance below
+                            // (vertical openings: SetOpeningSize maps these onto the family's box)
                             double newDepth = wallThickness + 2.0 * ExtDepth;
                             double newWidth, newHeight;
                             if (isRound)
@@ -266,10 +262,8 @@ namespace RedeliAvad
                             {
                                 newWidth = (double.IsNaN(trayWidth) ? 0.0 : trayWidth) + 2.0 * ExtWidth;
                                 newHeight = OpeningGeometry.MmToFeet(spec.HeightForTrayMm(trayHeightMm));
-                                SetDoubleParam(fi, "Width", newWidth);
-                                SetDoubleParam(fi, "Height", newHeight);
                             }
-                            SetDoubleParam(fi, "Depth", newDepth);
+                            OpeningGeometry.SetOpeningSize(fi, spec, newWidth, newHeight, newDepth);
 
                             // Persist opening ↔ source ↔ host so the Opening Manager can validate/fix it later.
                             try
@@ -305,7 +299,7 @@ namespace RedeliAvad
             {
                 Notify(duplicates > 0
                         ? L.F("Uusi avasid ei loodud – {0} kohas on ava juba olemas.", duplicates)
-                        : L.T("Ristumisi ei leitud. Kontrolli, kas kaablirennid läbivad valitud mudeli seinu või talasid."), false);
+                        : L.T("Ristumisi ei leitud. Kontrolli, kas kaablirennid läbivad valitud mudeli elemente ja kas õiged elemenditüübid on valitud."), false);
             }
             else
             {
@@ -317,22 +311,24 @@ namespace RedeliAvad
         }
 
         /// <summary>The custom type from Settings, else the built-in family (loaded on first use).</summary>
-        private FamilySymbol ResolveSymbol(Document doc)
+        private FamilySymbol ResolveSymbol(Document doc, bool vertical)
         {
             if (Symbol != null && Symbol.IsValidObject) return Symbol;
             return Shape == OpeningShapeKind.Round
-                ? BuiltInFamilies.GetRoundSymbol(doc, RoundDiameterMm)
+                ? BuiltInFamilies.GetRoundSymbol(doc, RoundDiameterMm, vertical)
                 : BuiltInFamilies.GetRectSymbol(doc);
         }
 
-        private PlacementSpec BuildSpec(int index, int count, double lateralMm)
+        private PlacementSpec BuildSpec(int index, int count, double lateralMm, bool vertical = false)
         {
             var extHmm = OpeningGeometry.FeetToMm(ExtHeight);
-            var bottom = Alignment == OpeningAlignment.Bottom;
+            // Through a slab there is no "below the tray": vertical openings are always centred on it.
+            var bottom = !vertical && Alignment == OpeningAlignment.Bottom;
             return new PlacementSpec
             {
                 Shape = Shape,
-                Alignment = Alignment,
+                Alignment = bottom ? OpeningAlignment.Bottom : OpeningAlignment.Center,
+                Vertical = vertical,
                 TopMm = extHmm,
                 BottomMm = bottom ? Math.Max(0.0, BelowMm) : extHmm,
                 LateralMm = lateralMm,
@@ -393,12 +389,6 @@ namespace RedeliAvad
             try { return p.AsDouble(); } catch { return double.NaN; }
         }
 
-        private static void SetDoubleParam(Element e, string name, double value)
-        {
-            var p = e.LookupParameter(name);
-            if (p == null || p.IsReadOnly || p.StorageType != StorageType.Double) return;
-            try { p.Set(value); } catch { /* ignore */ }
-        }
 
         // Replacement for the invalid extension method
         private static BoundingBoxXYZ ComputeBoundingBox(Solid s)
@@ -528,24 +518,6 @@ namespace RedeliAvad
                      a.Max.Z < b.Min.Z || a.Min.Z > b.Max.Z);
         }
 
-        private static XYZ SafeCentroid(Solid s)
-        {
-            try { return s.ComputeCentroid(); }
-            catch { /* fall back to average of mesh verts */ }
-
-            var pts = new List<XYZ>();
-            foreach (Face f in s.Faces)
-            {
-                var m = f.Triangulate();
-                var n = m.Vertices.Count;
-                for (int i = 0; i < n; i++) pts.Add(m.Vertices[i]);
-            }
-            if (pts.Count == 0) return null;
-            var x = pts.Average(p => p.X);
-            var y = pts.Average(p => p.Y);
-            var z = pts.Average(p => p.Z);
-            return new XYZ(x, y, z);
-        }
 
         private static Level TryGetElementLevel(Document doc, Element e)
         {
@@ -571,18 +543,5 @@ namespace RedeliAvad
             return best;
         }
 
-        private static void TryRotateToTrayDirection(Document doc, Element tray, FamilyInstance fi, XYZ pivot)
-        {
-            var lc = tray.Location as LocationCurve;
-            if (lc == null) return;
-
-            var dir = (lc.Curve.GetEndPoint(1) - lc.Curve.GetEndPoint(0));
-            if (dir.GetLength() < 1e-9) return;
-
-            var angle = Math.Atan2(dir.Y, dir.X); // align to tray plan direction
-            var axis = Line.CreateBound(pivot, pivot + XYZ.BasisZ);
-
-            try { ElementTransformUtils.RotateElement(doc, fi.Id, axis, angle); } catch { }
-        }
     }
 }

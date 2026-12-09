@@ -166,9 +166,11 @@ namespace RedeliAvad
             // Current opening state
             var lp = opening.Location as LocationPoint;
             item.CurrentCenter = lp != null ? lp.Point : OpeningGeometry.GetLocationPoint(opening, null);
-            item.WidthMm = ParamMm(opening, "Width");
-            item.HeightMm = ParamMm(opening, "Height");
-            item.DepthMm = ParamMm(opening, "Depth");
+            double wFt, hFt, dFt;
+            OpeningGeometry.ReadOpeningSize(opening, spec, out wFt, out hFt, out dFt); // vertical openings store sizes swapped
+            item.WidthMm = double.IsNaN(wFt) ? 0.0 : OpeningGeometry.FeetToMm(wFt);
+            item.HeightMm = double.IsNaN(hFt) ? 0.0 : OpeningGeometry.FeetToMm(hFt);
+            item.DepthMm = double.IsNaN(dFt) ? 0.0 : OpeningGeometry.FeetToMm(dFt);
             item.DiameterMm = spec != null && spec.IsRound
                 ? (rec.OpeningDiameterMm > 0.1 ? rec.OpeningDiameterMm : spec.DiameterMm)
                 : ParamMm(opening, "Diameter");
@@ -497,7 +499,8 @@ namespace RedeliAvad
             var p = OpeningGeometry.ComputeExpectedPenetrationPoint(source, sourceT, host, hostT);
             if (p == null || spec == null) return p;
             var h = double.IsNaN(sourceHeightMm) ? 0.0 : sourceHeightMm;
-            return p + spec.CenterOffset(h, sourceDirection);
+            var across = spec.Vertical ? OpeningGeometry.GetWidthDirection(source, sourceT) : null;
+            return p + spec.CenterOffset(h, sourceDirection, across);
         }
 
         /// <summary>Opening height for a source: from the placement spec, else centred (clearance on both sides).</summary>

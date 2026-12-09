@@ -19,7 +19,7 @@ namespace RedeliAvad
             ["Sulge"] = "Close",
             ["Vali Revitis kaablirennid, seejärel vajuta siia: avad luuakse ainult nendele"] = "Select cable trays in Revit, then press here: openings are created only for those",
             ["Loo valitud"] = "Create selected",
-            ["Leia kõik kohad, kus kaablirennid läbivad seinu või talasid, ja loo neisse avad"] = "Find every place where cable trays pass through walls or beams and create openings there",
+            ["Leia kõik kohad, kus kaablirennid läbivad seinu, talasid või vahelagesid, ja loo neisse avad"] = "Find every place where cable trays pass through walls, beams or slabs and create openings there",
             ["Loo kõik avad"] = "Create all openings",
             ["Kontrolli ja paranda loodud avasid: kas need on veel õiges kohas, kustutatud või liiga väikesed"] = "Check and fix created openings: are they still in the right place, deleted or too small",
             ["Avade haldur"] = "Opening manager",
@@ -27,9 +27,21 @@ namespace RedeliAvad
             ["Sulge avade haldur"] = "Close opening manager",
             ["{0} vajab tähelepanu"] = "{0} need attention",
             ["1. Mudel"] = "1. Model",
-            ["Seinad ja talad"] = "Walls and beams",
-            ["Lingitud mudel, mille seinte ja talade ristumistesse avad luuakse"] = "Linked model whose wall and beam crossings get openings",
-            ["Vali arhitektuuri või konstruktsiooni link. Avad tehakse sinna, kus selle faili kaablirennid läbivad selle mudeli seinu või talasid."] = "Pick the architectural or structural link. Openings are made where this file's cable trays pass through that model's walls or beams.",
+            ["Lingitud mudel"] = "Linked model",
+            ["Lingitud mudel, mille elementidesse avad luuakse"] = "Linked model whose elements get the openings",
+            ["Avad tehakse elementidesse:"] = "Make openings in:",
+            ["Seinad"] = "Walls",
+            ["Talad"] = "Beams",
+            ["Vahelaed"] = "Slabs",
+            ["Üldmudelid"] = "Generic models",
+            ["Seinad – horisontaalsed redelid läbi seina"] = "Walls – horizontal trays through a wall",
+            ["Konstruktsiooni talad (Structural Framing)"] = "Structural beams (Structural Framing)",
+            ["Vahelaed, põrandad, katused ja vundamendiplaadid – vertikaalsed redelid läbi plaadi"] = "Slabs, floors, roofs and foundation slabs – vertical trays through the slab",
+            ["Valesti eksporditud seinad ja plaadid (nt IFC-st tulnud Generic Models). Ava tehakse ainult siis, kui redel läbib õhukest elementi; ava- ja hülsiperekonnad jäetakse vahele."] = "Walls and slabs that were exported wrongly (e.g. Generic Models from IFC). An opening is made only where a tray passes through a thin element; opening and sleeve families are skipped.",
+            ["Vali arhitektuuri või konstruktsiooni link. Avad tehakse sinna, kus selle faili kaablirennid läbivad valitud elemente – ka vertikaalsed redelid läbi vahelae."] = "Pick the architectural or structural link. Openings are made where this file's cable trays pass through the chosen elements – vertical trays through slabs too.",
+            ["Vali vähemalt üks elemenditüüp, millesse avad teha."] = "Choose at least one element type to make openings in.",
+            ["Lingitud mudelist ei leitud kaablirennide lähedalt valitud elemente. Kontrolli, kas valisid õige mudeli."] = "No chosen elements were found near the cable trays in the linked model. Check that you picked the right model.",
+            ["Ristumisi ei leitud. Kontrolli, kas kaablirennid läbivad valitud mudeli elemente ja kas õiged elemenditüübid on valitud."] = "No crossings found. Check that the cable trays pass through the chosen model's elements and that the right element types are ticked.",
             ["2. Ava kuju"] = "2. Opening shape",
             ["Üks ristkülikukujuline ava ümber kogu redeli"] = "One rectangular opening around the whole tray",
             ["Ristkülik"] = "Rectangle",
@@ -66,7 +78,7 @@ namespace RedeliAvad
             ["Lisatakse seina mõlemale poolele"] = "Added on both faces of the wall",
             ["Kõrgus"] = "Height",
             ["Lisatakse redeli kohale (keskel paigutusel ka alla)"] = "Added above the tray (also below when centered)",
-            ["Varu lisatakse redeli mõõtudele. Sügavus on seina paksus pluss varu mõlemal pool."] = "Clearance is added to the tray size. Depth is the wall thickness plus clearance on each side.",
+            ["Varu lisatakse redeli mõõtudele. Sügavus on seina või vahelae paksus pluss varu mõlemal pool."] = "Clearance is added to the tray size. Depth is the wall or slab thickness plus clearance on each side.",
             ["Loodud avad"] = "Created openings",
             ["Unusta selle seansi jooksul loodud avad (mudelist midagi ei kustutata)"] = "Forget the openings created this session (nothing is deleted from the model)",
             ["Tühjenda"] = "Clear",
@@ -96,13 +108,13 @@ namespace RedeliAvad
             ["Mudel, kuju, paigutus ja varud jäetakse meelde iga projekti jaoks eraldi."] = "Model, shape, position and clearances are remembered separately for each project.",
 
             // Guide
-            ["1. Vali mudel, mille seintesse ja taladesse avad tulevad.\n\n" +
+            ["1. Vali mudel ja elemendid (seinad, talad, vahelaed), millesse avad tulevad.\n\n" +
              "2. Vali ava kuju: ristkülik või ümarad avad. Perekonnad on pluginas kaasas.\n\n" +
              "3. Vali, kas ava joondub redeli põhjaga või on keskel, ja kui palju varu lisada.\n\n" +
              "4. Vajuta „Loo kõik avad“ (või vali enne Revitis mõned redelid ja vajuta „Loo valitud“).\n\n" +
              "Hiljem näitab „Avade haldur“, kas avad on veel õiges kohas, ja parandab need ühe klikiga. " +
              "Seaded jäetakse iga projekti jaoks meelde."] =
-                "1. Pick the model whose walls and beams get the openings.\n\n" +
+                "1. Pick the model and the elements (walls, beams, slabs) that get the openings.\n\n" +
                 "2. Pick the opening shape: rectangle or round openings. The families come with the plugin.\n\n" +
                 "3. Choose whether the opening lines up with the tray bottom or is centered, and how much clearance to add.\n\n" +
                 "4. Press “Create all openings” (or first select some trays in Revit and press “Create selected”).\n\n" +
@@ -115,7 +127,7 @@ namespace RedeliAvad
             ["Valikus ei ole kaablirenne ega -ühendusi."] = "The selection has no cable trays or tray fittings.",
             ["Aktiivset dokumenti pole."] = "No active document.",
             ["Projektis pole laaditud linke. Lingi arhitektuuri või konstruktsiooni mudel ja ava aken uuesti."] = "The project has no loaded links. Link the architectural or structural model and open the window again.",
-            ["Vali mudel, mille seintesse avad tulevad."] = "Pick the model whose walls get the openings.",
+            ["Vali mudel, mille elementidesse avad tulevad."] = "Pick the model whose elements get the openings.",
             ["Läbimõõt peab olema suurem kui 0."] = "Diameter must be greater than 0.",
             ["{0}: sisesta arv millimeetrites (nt 50)."] = "{0}: enter a number in millimetres (e.g. 50).",
             ["Avade halduri avamine ebaõnnestus: "] = "Could not open the opening manager: ",
@@ -128,11 +140,9 @@ namespace RedeliAvad
             ["Valitud lingitud mudel ei ole laaditud."] = "The selected linked model is not loaded.",
             ["Valikust ei leitud kaablirenne ega -ühendusi."] = "No cable trays or tray fittings found in the selection.",
             ["Selles mudelis ei ole kaablirenne. Avad luuakse selle faili kaablirennidele, mitte lingitud mudeli omadele."] = "This model has no cable trays. Openings are made for this file's cable trays, not the linked model's.",
-            ["Lingitud mudelist ei leitud seinu ega talasid. Kontrolli, kas valisid õige mudeli."] = "No walls or beams found in the linked model. Check that you picked the right model.",
             ["RedeliAvad – loo avad"] = "RedeliAvad – create openings",
             ["Ava perekonda ei õnnestunud laadida. Vali oma perekond seadetes."] = "Could not load the opening family. Pick your own family in Settings.",
             ["Uusi avasid ei loodud – {0} kohas on ava juba olemas."] = "No new openings created: {0} places already have one.",
-            ["Ristumisi ei leitud. Kontrolli, kas kaablirennid läbivad valitud mudeli seinu või talasid."] = "No crossings found. Check that the cable trays pass through the selected model's walls or beams.",
             ["Loodud {0} ava – {1} kohas oli ava juba olemas."] = "Created {0} openings; {1} places already had one.",
             ["Loodud {0} ava."] = "Created {0} openings.",
 
