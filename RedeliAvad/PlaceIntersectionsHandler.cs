@@ -11,24 +11,70 @@ namespace RedeliAvad
     {
         public UIDocument UiDoc { get; set; }
         public RevitLinkInstance SelectedLink { get; set; }
+
+        /// <summary>Custom family type from Settings; null = use the built-in Ava / Ava_Umar families.</summary>
         public FamilySymbol Symbol { get; set; }
+        public OpeningShapeKind Shape { get; set; } = OpeningShapeKind.Rectangular;
+        public OpeningAlignment Alignment { get; set; } = OpeningAlignment.Bottom;
+        /// <summary>Bottom alignment: clearance below the tray (0 = flush with the tray bottom).</summary>
+        public double BelowMm { get; set; }
+        public double RoundDiameterMm { get; set; } = 110;
+        public int RoundCount { get; set; } = 1;
+        /// <summary>Gap between round openings that don't fit the tray width (0 = side by side, touching).</summary>
+        public double RoundGapMm { get; set; }
+
         public bool SkipDuplicates { get; set; }
         public double ProximityTol { get; set; } = 5.0 / 304.8; // ~5 mm
-        public double ExtWidth { get; set; } = 0.0; // feet
-        public double ExtDepth { get; set; } = 0.0; // feet
-        public double ExtHeight { get; set; } = 0.0; // feet
+        public double ExtWidth { get; set; } = 0.0; // feet, per side
+        public double ExtDepth { get; set; } = 0.0; // feet, per side
+        public double ExtHeight { get; set; } = 0.0; // feet, per side (above only when bottom-aligned)
         public ICollection<ElementId> SelectedTrayIds { get; set; }
         public bool UseSelectedOnly { get; set; } = false;
 
+        /// <summary>Saved into the project inside the placement transaction (no extra undo step).</summary>
+        public ProjectSettings SettingsToStore { get; set; }
+
+        /// <summary>Inline result/error reporter (the window's result line); falls back to a TaskDialog.</summary>
+        public Action<string, bool> Report { get; set; }
+
+        /// <summary>Called after a run that created openings (the window refreshes the manager badge).</summary>
+        public Action Placed { get; set; }
+
+        private void Notify(string text, bool isError)
+        {
+            if (Report != null) Report(text, isError);
+            else TaskDialog.Show("RedeliAvad", text);
+        }
+
         public void Execute(UIApplication app)
         {
-            if (UiDoc == null || SelectedLink == null || Symbol == null) return;
+            try
+            {
+                Run();
+            }
+            catch (Exception ex)
+            {
+                OpeningManagerLog.Error("Placement failed", ex);
+                Notify(L.T("Avade loomine ebaõnnestus: ") + ex.Message, true);
+            }
+            finally
+            {
+                OpeningLinkStorage.AbortIndexBatch(); // no-op after a normal run (already written)
+                // Reset so an aborted "selected only" run never leaks into the next "all" run.
+                UseSelectedOnly = false;
+                SelectedTrayIds = null;
+            }
+        }
+
+        private void Run()
+        {
+            if (UiDoc == null || SelectedLink == null) return;
 
             var doc = UiDoc.Document;
             var linkDoc = SelectedLink.GetLinkDocument();
             if (linkDoc == null)
             {
-                TaskDialog.Show("RedeliAvad", "Selected link is not loaded.");
+                Notify(L.T("Valitud lingitud mudel ei ole laaditud."), true);
                 return;
             }
 
@@ -41,12 +87,12 @@ namespace RedeliAvad
             {
                 trayElems = SelectedTrayIds
                     .Select(id => doc.GetElement(id))
-                    .Where(e => e.IsCategory(BuiltInCategory.OST_CableTray) ||
-                                e.IsCategory(BuiltInCategory.OST_CableTrayFitting));
+                    .Where(e => e != null &&
+                                (e.IsCategory(BuiltInCategory.OST_CableTray) ||
+                                 e.IsCategory(BuiltInCategory.OST_CableTrayFitting)));
             }
             else
             {
-                // All trays in host: trays + fittings
                 var f = new LogicalOrFilter(
                     new ElementCategoryFilter(BuiltInCategory.OST_CableTray),
                     new ElementCategoryFilter(BuiltInCategory.OST_CableTrayFitting));
@@ -66,25 +112,26 @@ namespace RedeliAvad
 
             if (traySolids.Count == 0)
             {
-                TaskDialog.Show("RedeliAvad",
-                    UseSelectedOnly ? "Valikust ei leitud kaablirenne/ühendusi." : "Põhifailis kaablirenne ei leitud.");
-                // Reset the flag so a next run (all) still works
-                UseSelectedOnly = false;
-                SelectedTrayIds = null;
+                Notify(UseSelectedOnly
+                    ? L.T("Valikust ei leitud kaablirenne ega -ühendusi.")
+                    : L.T("Selles mudelis ei ole kaablirenne. Avad luuakse selle faili kaablirennidele, mitte lingitud mudeli omadele."), true);
                 return;
             }
-
 
             // 2) Link walls + structural framing -> solids (transformed to host)
             var hostFilter = new LogicalOrFilter(
                 new ElementCategoryFilter(BuiltInCategory.OST_Walls),
                 new ElementCategoryFilter(BuiltInCategory.OST_StructuralFraming));
 
-            var hostElements = new FilteredElementCollector(linkDoc)
+            // Only walls/beams near the trays: the trays' overall box, taken into the link's coordinates.
+            // (Faster on big links and on "selected only" runs; anything outside that box can't be crossed.)
+            var trayBoxes = traySolids.Select(ts => SolidBox(ts.Solid)).ToList();
+            var nearTrays = TraysOutlineInLink(trayBoxes, linkToHost.Inverse);
+            var hostCollector = new FilteredElementCollector(linkDoc)
                 .WherePasses(hostFilter)
-                .WhereElementIsNotElementType()
-                .ToElements()
-                .ToList();
+                .WhereElementIsNotElementType();
+            if (nearTrays != null) hostCollector = hostCollector.WherePasses(new BoundingBoxIntersectsFilter(nearTrays));
+            var hostElements = hostCollector.ToElements().ToList();
 
             if (hostElements.Count == 0)
             {
@@ -97,20 +144,23 @@ namespace RedeliAvad
                     .ToList();
             }
 
-            // Keep the host element identity together with its (transformed) solid so the
-            // opening ↔ host link can be persisted after placement.
             var hostSolids = new List<(Element Host, Solid Solid)>();
+            var hostBoxes = new List<BoundingBoxXYZ>();
             foreach (var w in hostElements)
             {
                 var s = GetMainSolid(w);
                 if (s == null || s.Volume <= 1e-9) continue;
                 var st = SolidUtils.CreateTransformed(s, linkToHost);
-                if (st != null && st.Volume > 1e-9) hostSolids.Add((w, st));
+                if (st != null && st.Volume > 1e-9)
+                {
+                    hostSolids.Add((w, st));
+                    hostBoxes.Add(SolidBox(st)); // once per wall, not once per tray × wall
+                }
             }
 
             if (hostSolids.Count == 0)
             {
-                TaskDialog.Show("RedeliAvad", "No usable wall/framing solids found in link.");
+                Notify(L.T("Lingitud mudelist ei leitud seinu ega talasid. Kontrolli, kas valisid õige mudeli."), true);
                 return;
             }
 
@@ -118,29 +168,48 @@ namespace RedeliAvad
             var newlyPlaced = new List<ElementId>();
             var placed = 0;
             var duplicates = 0;
-            var pointsPlaced = new List<XYZ>();
+            var isRound = Shape == OpeningShapeKind.Round;
+            var count = isRound ? Math.Max(1, RoundCount) : 1;
 
-            // Existing instances of the selected symbol in the model (for cross-run duplicate avoidance)
-            var existingPts = GetExistingInstancePoints(doc, Symbol);
-
-            using (var t = new Transaction(doc, "RedeliAvad – Place at intersections"))
+            using (var t = new Transaction(doc, L.T("RedeliAvad – loo avad")))
             {
                 t.Start();
 
-                if (!Symbol.IsActive) { Symbol.Activate(); doc.Regenerate(); }
-
-                foreach (var (tray, traySolid) in traySolids)
+                var symbol = ResolveSymbol(doc);
+                if (symbol == null)
                 {
-                    var trayB = ComputeBoundingBox(traySolid);
+                    t.RollBack();
+                    Notify(L.T("Ava perekonda ei õnnestunud laadida. Vali oma perekond seadetes."), true);
+                    return;
+                }
+                if (!symbol.IsActive) { symbol.Activate(); doc.Regenerate(); }
 
-                    // Try to get tray's width/height (used for instance params)
+                // Existing openings of this family (any type) – cross-run duplicate avoidance.
+                var existingPts = new PointGrid(ProximityTol);
+                foreach (var ep in GetExistingInstancePoints(doc, symbol)) existingPts.Add(ep);
+                var placedGrid = new PointGrid(ProximityTol);
+                var levels = new FilteredElementCollector(doc).OfClass(typeof(Level)).Cast<Level>().ToList();
+
+                // The opening index is written once at the end instead of after every opening.
+                OpeningLinkStorage.BeginIndexBatch(doc);
+
+                for (int ti = 0; ti < traySolids.Count; ti++)
+                {
+                    var tray = traySolids[ti].Tray;
+                    var traySolid = traySolids[ti].Solid;
+                    var trayB = trayBoxes[ti];
                     var trayWidth = GetDoubleParam(tray, "Width");
                     var trayHeight = GetDoubleParam(tray, "Height");
+                    var trayWidthMm = double.IsNaN(trayWidth) ? 0.0 : OpeningGeometry.FeetToMm(trayWidth);
+                    var trayHeightMm = double.IsNaN(trayHeight) ? 0.0 : OpeningGeometry.FeetToMm(trayHeight);
+                    var trayDir = OpeningGeometry.GetDirection(tray, null);
+                    var rowOffsets = PlacementSpec.RowOffsetsMm(trayWidthMm, count, isRound ? RoundDiameterMm : 0.0, RoundGapMm);
 
-                    foreach (var (hostElem, hostS) in hostSolids)
+                    for (int hi = 0; hi < hostSolids.Count; hi++)
                     {
-                        var wallB = ComputeBoundingBox(hostS);
-                        if (!BboxIntersects(trayB, wallB)) continue;
+                        if (!BboxIntersects(trayB, hostBoxes[hi])) continue;
+                        var hostElem = hostSolids[hi].Host;
+                        var hostS = hostSolids[hi].Solid;
 
                         Solid intersect = null;
                         try
@@ -152,106 +221,125 @@ namespace RedeliAvad
 
                         if (intersect == null || intersect.Volume <= 1e-12) continue;
 
-                        var pt = SafeCentroid(intersect);
-                        if (pt == null) continue;
+                        var trayCenter = SafeCentroid(intersect);
+                        if (trayCenter == null) continue;
 
-                        // Skip duplicates within this run
-                        if (SkipDuplicates && pointsPlaced.Any(p => p.DistanceTo(pt) <= ProximityTol))
-                        {
-                            duplicates++;
-                            continue;
-                        }
-
-                        // Skip if an instance already exists in the model near this point
-                        if (existingPts.Any(p => p.DistanceTo(pt) <= ProximityTol))
-                        {
-                            duplicates++;
-                            continue;
-                        }
-
-                        Level level = TryGetElementLevel(doc, tray) ?? TryNearestLevel(doc, pt);
-
-                        var fi = (level != null)
-                            ? doc.Create.NewFamilyInstance(pt, Symbol, level, StructuralType.NonStructural)
-                            : doc.Create.NewFamilyInstance(pt, Symbol, StructuralType.NonStructural);
-
-                        // ✅ Recompute offset relative to the *chosen* level
-                        PlacementHelpers.SetLevelAndOffset(fi, level ?? TryNearestLevel(doc, pt), pt.Z);
-
-                        // Rotate to tray direction if possible
-                        TryRotateToTrayDirection(doc, tray, fi, pt);
-
-                        // --- measure wall thickness from the intersection solid (plan thickness) ---
+                        // Wall thickness from the intersection (plan thickness).
                         var ibb = ComputeBoundingBox(intersect);
-                        double dx = ibb.Max.X - ibb.Min.X;
-                        double dy = ibb.Max.Y - ibb.Min.Y;
-                        double wallThickness = Math.Min(dx, dy); // feet
+                        double wallThickness = Math.Min(ibb.Max.X - ibb.Min.X, ibb.Max.Y - ibb.Min.Y); // feet
 
-                        // --------------------------
-                        // Set instance parameters
-                        // Width  = tray width  + 2 * ExtWidth
-                        // Depth  = wall thickness + 2 * ExtDepth
-                        // Height = tray height + 2 * ExtHeight
-                        // --------------------------
-                        double newWidth = (!double.IsNaN(trayWidth) ? trayWidth : 0.0) + 2.0 * ExtWidth;
-                        double newDepth = wallThickness + 2.0 * ExtDepth;
-                        double newHeight = (!double.IsNaN(trayHeight) ? trayHeight : 0.0) + 2.0 * ExtHeight;
-
-                        SetDoubleParam(fi, "Width", newWidth);
-                        SetDoubleParam(fi, "Depth", newDepth);
-                        SetDoubleParam(fi, "Height", newHeight);
-
-                        // NEW: persist opening ↔ source ↔ host relationship (Extensible Storage)
-                        // so the Opening Manager can validate/fix this opening later.
-                        try
+                        for (int i = 0; i < count; i++)
                         {
-                            OpeningLinkStorage.SaveNewLink(doc, fi, tray, hostElem, SelectedLink, pt,
-                                newWidth, newHeight, newDepth, ExtWidth, ExtHeight, ExtDepth);
-                        }
-                        catch (Exception ex)
-                        {
-                            OpeningManagerLog.Error("Failed to store opening link for " + fi.Id, ex);
-                        }
+                            var spec = BuildSpec(i, count, isRound ? rowOffsets[i] : 0.0);
+                            var pt = trayCenter + spec.CenterOffset(trayHeightMm, trayDir);
 
-                        newlyPlaced.Add(fi.Id);
+                            if (SkipDuplicates && placedGrid.AnyWithin(pt, ProximityTol))
+                            {
+                                duplicates++;
+                                continue;
+                            }
+                            if (existingPts.AnyWithin(pt, ProximityTol))
+                            {
+                                duplicates++;
+                                continue;
+                            }
 
-                        // Record placement to avoid duplicates later in this run and across runs
-                        existingPts.Add(pt);
-                        pointsPlaced.Add(pt);
-                        placed++;
+                            Level level = TryGetElementLevel(doc, tray) ?? NearestLevel(levels, pt);
+
+                            var fi = (level != null)
+                                ? doc.Create.NewFamilyInstance(pt, symbol, level, StructuralType.NonStructural)
+                                : doc.Create.NewFamilyInstance(pt, symbol, StructuralType.NonStructural);
+
+                            PlacementHelpers.SetLevelAndOffset(fi, level ?? NearestLevel(levels, pt), pt.Z);
+                            TryRotateToTrayDirection(doc, tray, fi, pt);
+
+                            // Width  = tray width  + 2 × width clearance
+                            // Depth  = wall thickness + 2 × depth clearance
+                            // Height = tray height + clearance above + clearance below
+                            double newDepth = wallThickness + 2.0 * ExtDepth;
+                            double newWidth, newHeight;
+                            if (isRound)
+                            {
+                                newWidth = newHeight = OpeningGeometry.MmToFeet(spec.DiameterMm);
+                            }
+                            else
+                            {
+                                newWidth = (double.IsNaN(trayWidth) ? 0.0 : trayWidth) + 2.0 * ExtWidth;
+                                newHeight = OpeningGeometry.MmToFeet(spec.HeightForTrayMm(trayHeightMm));
+                                SetDoubleParam(fi, "Width", newWidth);
+                                SetDoubleParam(fi, "Height", newHeight);
+                            }
+                            SetDoubleParam(fi, "Depth", newDepth);
+
+                            // Persist opening ↔ source ↔ host so the Opening Manager can validate/fix it later.
+                            try
+                            {
+                                OpeningLinkStorage.SaveNewLink(doc, fi, tray, hostElem, SelectedLink, pt,
+                                    newWidth, newHeight, newDepth, ExtWidth, ExtHeight, ExtDepth, spec);
+                            }
+                            catch (Exception ex)
+                            {
+                                OpeningManagerLog.Error("Failed to store opening link for " + fi.Id, ex);
+                            }
+
+                            newlyPlaced.Add(fi.Id);
+                            existingPts.Add(pt);
+                            placedGrid.Add(pt);
+                            placed++;
+                        }
                     }
                 }
 
+                OpeningLinkStorage.EndIndexBatch(doc);
+                if (placed > 0) SettingsToStore?.SaveToDocument(doc);
+
                 t.Commit();
 
-                if (newlyPlaced.Count > 0)
-                {
-                    // Keep them unique in memory (in case of re-runs with duplicates off)
-                    foreach (var id in newlyPlaced)
-                        if (!TempMemory.CreatedIds.Contains(id))
-                            TempMemory.CreatedIds.Add(id);
-                }
-                UseSelectedOnly = false;
-                SelectedTrayIds = null;
-
-
+                foreach (var id in newlyPlaced)
+                    if (!TempMemory.CreatedIds.Contains(id))
+                        TempMemory.CreatedIds.Add(id);
             }
 
             // Final report
             if (placed == 0)
             {
-                TaskDialog.Show("RedeliAvad",
-                    duplicates > 0
-                        ? $"No new instances placed.\nSkipped {duplicates} duplicate location(s)."
-                        : "No intersections found.");
+                Notify(duplicates > 0
+                        ? L.F("Uusi avasid ei loodud – {0} kohas on ava juba olemas.", duplicates)
+                        : L.T("Ristumisi ei leitud. Kontrolli, kas kaablirennid läbivad valitud mudeli seinu või talasid."), false);
             }
             else
             {
-                TaskDialog.Show("RedeliAvad",
-                    duplicates > 0
-                        ? $"Placed {placed} instance(s).\nSkipped {duplicates} duplicate location(s)."
-                        : $"Placed {placed} instance(s).");
+                Notify(duplicates > 0
+                        ? L.F("Loodud {0} ava – {1} kohas oli ava juba olemas.", placed, duplicates)
+                        : L.F("Loodud {0} ava.", placed), false);
+                Placed?.Invoke();
             }
+        }
+
+        /// <summary>The custom type from Settings, else the built-in family (loaded on first use).</summary>
+        private FamilySymbol ResolveSymbol(Document doc)
+        {
+            if (Symbol != null && Symbol.IsValidObject) return Symbol;
+            return Shape == OpeningShapeKind.Round
+                ? BuiltInFamilies.GetRoundSymbol(doc, RoundDiameterMm)
+                : BuiltInFamilies.GetRectSymbol(doc);
+        }
+
+        private PlacementSpec BuildSpec(int index, int count, double lateralMm)
+        {
+            var extHmm = OpeningGeometry.FeetToMm(ExtHeight);
+            var bottom = Alignment == OpeningAlignment.Bottom;
+            return new PlacementSpec
+            {
+                Shape = Shape,
+                Alignment = Alignment,
+                TopMm = extHmm,
+                BottomMm = bottom ? Math.Max(0.0, BelowMm) : extHmm,
+                LateralMm = lateralMm,
+                DiameterMm = Shape == OpeningShapeKind.Round ? RoundDiameterMm : 0.0,
+                Count = count,
+                Index = index
+            };
         }
 
         public string GetName() => "RedeliAvad.PlaceIntersectionsHandler";
@@ -263,7 +351,8 @@ namespace RedeliAvad
             var col = new FilteredElementCollector(doc)
                 .OfClass(typeof(FamilyInstance))
                 .Cast<FamilyInstance>()
-                .Where(fi => fi.Symbol != null && fi.Symbol.Id == symbol.Id);
+                .Where(fi => fi.Symbol != null && fi.Symbol.Family != null && symbol.Family != null &&
+                             fi.Symbol.Family.Id == symbol.Family.Id);
 
             foreach (var fi in col)
             {
@@ -338,6 +427,98 @@ namespace RedeliAvad
                 }
             }
             return bb;
+        }
+
+        /// <summary>
+        /// World-axis box of a solid from its own bounding box (8 corners), cheap compared to triangulating
+        /// every face. It is never smaller than the solid, so as a pre-check it can't skip a real crossing.
+        /// </summary>
+        private static BoundingBoxXYZ SolidBox(Solid s)
+        {
+            BoundingBoxXYZ bb = null;
+            try { bb = s.GetBoundingBox(); } catch { }
+            if (bb == null) return ComputeBoundingBox(s);
+            var tf = bb.Transform ?? Transform.Identity;
+            double x0 = double.MaxValue, y0 = double.MaxValue, z0 = double.MaxValue;
+            double x1 = double.MinValue, y1 = double.MinValue, z1 = double.MinValue;
+            for (int i = 0; i < 8; i++)
+            {
+                var c = tf.OfPoint(new XYZ((i & 1) == 0 ? bb.Min.X : bb.Max.X,
+                                           (i & 2) == 0 ? bb.Min.Y : bb.Max.Y,
+                                           (i & 4) == 0 ? bb.Min.Z : bb.Max.Z));
+                x0 = Math.Min(x0, c.X); y0 = Math.Min(y0, c.Y); z0 = Math.Min(z0, c.Z);
+                x1 = Math.Max(x1, c.X); y1 = Math.Max(y1, c.Y); z1 = Math.Max(z1, c.Z);
+            }
+            const double pad = 1e-3; // ~0.3 mm
+            return new BoundingBoxXYZ { Min = new XYZ(x0 - pad, y0 - pad, z0 - pad), Max = new XYZ(x1 + pad, y1 + pad, z1 + pad) };
+        }
+
+        /// <summary>The trays' overall box in link coordinates (with a margin), for a link-side element filter.</summary>
+        private static Outline TraysOutlineInLink(List<BoundingBoxXYZ> boxes, Transform hostToLink)
+        {
+            if (boxes == null || boxes.Count == 0) return null;
+            double x0 = double.MaxValue, y0 = double.MaxValue, z0 = double.MaxValue;
+            double x1 = double.MinValue, y1 = double.MinValue, z1 = double.MinValue;
+            foreach (var b in boxes)
+            {
+                for (int i = 0; i < 8; i++)
+                {
+                    var c = hostToLink.OfPoint(new XYZ((i & 1) == 0 ? b.Min.X : b.Max.X,
+                                                       (i & 2) == 0 ? b.Min.Y : b.Max.Y,
+                                                       (i & 4) == 0 ? b.Min.Z : b.Max.Z));
+                    x0 = Math.Min(x0, c.X); y0 = Math.Min(y0, c.Y); z0 = Math.Min(z0, c.Z);
+                    x1 = Math.Max(x1, c.X); y1 = Math.Max(y1, c.Y); z1 = Math.Max(z1, c.Z);
+                }
+            }
+            const double margin = 1.0; // ~300 mm
+            try { return new Outline(new XYZ(x0 - margin, y0 - margin, z0 - margin), new XYZ(x1 + margin, y1 + margin, z1 + margin)); }
+            catch { return null; }
+        }
+
+        private static Level NearestLevel(List<Level> levels, XYZ pt)
+        {
+            Level best = null; double dMin = double.MaxValue;
+            foreach (var lv in levels)
+            {
+                var d = Math.Abs(lv.Elevation - pt.Z);
+                if (d < dMin) { dMin = d; best = lv; }
+            }
+            return best;
+        }
+
+        /// <summary>Points bucketed in a 3D grid so "is there one within tol?" doesn't scan every point.</summary>
+        private sealed class PointGrid
+        {
+            private readonly double _cell;
+            private readonly Dictionary<(long, long, long), List<XYZ>> _cells = new Dictionary<(long, long, long), List<XYZ>>();
+
+            public PointGrid(double tol) { _cell = Math.Max(tol, 0.05); }
+
+            private (long, long, long) Key(XYZ p) =>
+                ((long)Math.Floor(p.X / _cell), (long)Math.Floor(p.Y / _cell), (long)Math.Floor(p.Z / _cell));
+
+            public void Add(XYZ p)
+            {
+                var k = Key(p);
+                List<XYZ> list;
+                if (!_cells.TryGetValue(k, out list)) { list = new List<XYZ>(); _cells[k] = list; }
+                list.Add(p);
+            }
+
+            public bool AnyWithin(XYZ p, double tol)
+            {
+                var k = Key(p);
+                var r = (long)Math.Ceiling(tol / _cell);
+                for (long dx = -r; dx <= r; dx++)
+                for (long dy = -r; dy <= r; dy++)
+                for (long dz = -r; dz <= r; dz++)
+                {
+                    List<XYZ> list;
+                    if (!_cells.TryGetValue((k.Item1 + dx, k.Item2 + dy, k.Item3 + dz), out list)) continue;
+                    foreach (var q in list) if (q.DistanceTo(p) <= tol) return true;
+                }
+                return false;
+            }
         }
 
         private static bool BboxIntersects(BoundingBoxXYZ a, BoundingBoxXYZ b)

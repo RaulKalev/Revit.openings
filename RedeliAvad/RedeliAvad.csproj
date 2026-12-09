@@ -9,6 +9,10 @@
 	</PropertyGroup>
 	<ItemGroup>
 		<EmbeddedResource Include="Resources\RedeliAvad.tiff" />
+		<!-- Built-in opening families (EULE library) and the plan marker image. -->
+		<EmbeddedResource Include="Resources\Families\Ava.rfa" />
+		<EmbeddedResource Include="Resources\Families\Ava_Umar.rfa" />
+		<EmbeddedResource Include="Resources\MissingOpening.bmp" />
 	</ItemGroup>
 	<ItemGroup>
 		<PackageReference Include="Costura.Fody" Version="6.0.0">

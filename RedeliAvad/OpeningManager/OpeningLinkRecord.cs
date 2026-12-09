@@ -98,5 +98,7 @@ namespace RedeliAvad
         public double ClearanceMm { get; set; }
         public double ClearanceHeightMm { get; set; }
         public double ClearanceDepthMm { get; set; }
+        /// <summary>Placement spec (<see cref="PlacementSpec"/>); empty for openings from older versions.</summary>
+        public string Placement { get; set; } = "";
     }
 }

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using System.ComponentModel;
 using Autodesk.Revit.DB;
@@ -56,16 +57,15 @@ namespace RedeliAvad
             set
             {
                 _status = value;
-                Raise("Status"); Raise("StatusText"); Raise("StatusColor"); Raise("StatusSeverity");
+                Raise("Status"); Raise("StatusText"); Raise("StatusSeverity");
             }
         }
 
         public string StatusText => _isDirty
-            ? OpeningStatusInfo.GetText(_status) + " • muudetud"
+            ? OpeningStatusInfo.GetText(_status) + " • " + L.T("muudetud")
             : OpeningStatusInfo.GetText(_status);
 
         public OpeningStatusSeverity StatusSeverity => OpeningStatusInfo.GetSeverity(_status);
-        public string StatusColor => OpeningStatusInfo.GetColorHex(_status);
 
         private bool _isDirty;
         /// <summary>Set by the DocumentChanged listener; cleared by the next validation run.</summary>
@@ -96,14 +96,32 @@ namespace RedeliAvad
         public double ExpectedHeightMm { get; set; }
         public double ExpectedDepthMm { get; set; }
         public bool NeedsResize { get; set; }
+
+        /// <summary>Placement spec text (<see cref="PlacementSpec"/>), carried into fixes and recreation.</summary>
+        public string Placement { get; set; } = "";
+        /// <summary>Deleted openings: where the opening last stood.</summary>
+        public XYZ LastKnownCenter { get; set; }
+        public bool IsRound => OpeningShape == "Round" || (PlacementSpec.TryParse(Placement)?.IsRound ?? false);
         public bool NeedsMove { get; set; }
+
+        // ---------- grouping (round openings placed together on one tray) ----------
+        /// <summary>
+        /// Set on the row that stands for a group: every opening of one tray × wall crossing that was placed
+        /// as a row of round openings. Null for an ordinary row. The list includes this item itself.
+        /// </summary>
+        public List<OpeningManagerItem> Members { get; set; }
+
+        public bool IsGroup => Members != null && Members.Count > 1;
+
+        /// <summary>The openings this row acts on: the group's members, or just this one.</summary>
+        public List<OpeningManagerItem> All => IsGroup ? Members : new List<OpeningManagerItem> { this };
 
         // ---------- derived texts ----------
         public string SizeText
         {
             get
             {
-                if (DiameterMm > 0.1) return "Ø" + DiameterMm.ToString("0");
+                if (DiameterMm > 0.1) return "Ø" + DiameterMm.ToString("0") + (IsGroup ? " × " + Members.Count : "");
                 if (WidthMm > 0.1 || HeightMm > 0.1)
                     return WidthMm.ToString("0") + "×" + HeightMm.ToString("0");
                 return "–";
@@ -112,7 +130,13 @@ namespace RedeliAvad
 
         public string OffsetText => OffsetMm > 0.05 ? OffsetMm.ToString("0.#") + " mm" : "0 mm";
 
-        public string OrientationText => IsVertical ? "Vertikaalne" : "Horisontaalne";
+        public string OrientationText => IsVertical ? L.T("Vertikaalne") : L.T("Horisontaalne");
+
+        /// <summary>Language changed: re-read the texts built in code.</summary>
+        public void RefreshTexts()
+        {
+            Raise("StatusText"); Raise("OrientationText"); Raise("SourceText");
+        }
 
         public string NotesText
         {
