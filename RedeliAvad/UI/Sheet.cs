@@ -60,6 +60,13 @@ namespace RedeliAvad
         public bool WasShown { get; set; } = true;
     }
 
+    /// <summary>Implemented by the window whose creation form can also edit placed openings (MainWindow).</summary>
+    public interface IOpeningEditor
+    {
+        /// <summary>Shows the creation form prefilled from <paramref name="items"/>; <paramref name="apply"/> gets the result.</summary>
+        void BeginEdit(System.Collections.Generic.List<OpeningManagerItem> items, Action<OpeningResizePayload> apply);
+    }
+
     /// <summary>Implemented by the window that hosts sheets (MainWindow).</summary>
     public interface ISheetPresenter
     {

@@ -18,7 +18,7 @@ namespace RedeliAvad
     /// (the window grows when it opens). Results and validation messages appear in the action bar's result line;
     /// questions use in-window sheets instead of message boxes.
     /// </summary>
-    public partial class MainWindow : Window, ISheetPresenter
+    public partial class MainWindow : Window, ISheetPresenter, IOpeningEditor
     {
         #region Fields
         private UIDocument _uiDoc;
@@ -263,7 +263,7 @@ namespace RedeliAvad
 
         private void SaveSettings()
         {
-            if (_loadingUi) return;
+            if (_loadingUi || _editItems != null) return; // edit mode never overwrites the project's settings
             _settings = ReadSettingsFromUi();
             _settings.SaveLocal(CurrentDoc);
             SaveGlobalSettings();
@@ -361,6 +361,111 @@ namespace RedeliAvad
             UpdateAlignHelp();
             SaveSettings();
         }
+
+        #region Edit mode (change placed openings with the same form)
+        private List<OpeningManagerItem> _editItems;
+        private Action<OpeningResizePayload> _editApply;
+        private ProjectSettings _settingsBeforeEdit;
+
+        public void BeginEdit(List<OpeningManagerItem> items, Action<OpeningResizePayload> apply)
+        {
+            if (items == null || items.Count == 0) return;
+            if (_editItems == null) _settingsBeforeEdit = ReadSettingsFromUi().Clone();
+            _editItems = items;
+            _editApply = apply;
+
+            // Prefill from the first opening (a mixed selection gets the same new settings).
+            var first = items[0];
+            var spec = PlacementSpec.TryParse(first.Placement);
+            var bottom = spec != null && spec.Alignment == OpeningAlignment.Bottom;
+            var s = _settingsBeforeEdit.Clone();
+            s.Shape = first.IsRound ? OpeningShapeKind.Round : OpeningShapeKind.Rectangular;
+            s.Alignment = bottom ? OpeningAlignment.Bottom : OpeningAlignment.Center;
+            s.AddBelow = bottom && spec.BottomMm > 0.05;
+            if (s.AddBelow) s.BelowMm = spec.BottomMm;
+            s.ExtWidthMm = first.ClearanceMm;
+            s.ExtHeightMm = first.ClearanceHeightMm;
+            s.ExtDepthMm = first.ClearanceDepthMm;
+            if (first.IsRound)
+            {
+                if (first.DiameterMm > 0.1) s.RoundDiameterMm = first.DiameterMm;
+                s.RoundCount = spec != null ? spec.Count : 1;
+            }
+            s.RoundGap = false;
+            s.UseCustomFamily = false; // the form shows the shape tiles while editing
+
+            _loadingUi = true;
+            try { ApplySettingsToUi(s); }
+            finally { _loadingUi = false; }
+
+            EditTitleText.Text = items.Count == 1 ? L.T("Muudad üht ava") : L.F("Muudad {0} ava", items.Count);
+            SetEditChrome(true);
+            UpdateShapeUi();
+            FormScroll.ScrollToTop();
+            ShowResult("", false);
+        }
+
+        private void SetEditChrome(bool editing)
+        {
+            var on = editing ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
+            var off = editing ? System.Windows.Visibility.Collapsed : System.Windows.Visibility.Visible;
+            EditBanner.Visibility = on;
+            EditActions.Visibility = on;
+            CreateActions.Visibility = off;
+            ModelSection.Visibility = off;
+            CreatedSection.Visibility = off;
+            SettingsButton.IsEnabled = !editing;
+        }
+
+        private void EndEdit()
+        {
+            if (_editItems == null) return;
+            _editItems = null;
+            _editApply = null;
+            _loadingUi = true;
+            try { if (_settingsBeforeEdit != null) ApplySettingsToUi(_settingsBeforeEdit); }
+            finally { _loadingUi = false; }
+            _settingsBeforeEdit = null;
+            SetEditChrome(false);
+            UpdateShapeUi();
+        }
+
+        private void EditCancel_Click(object sender, RoutedEventArgs e) => EndEdit();
+
+        private void EditApply_Click(object sender, RoutedEventArgs e)
+        {
+            if (_editItems == null) return;
+            var round = ShapeRoundTile.IsChecked == true;
+            var bottom = AlignBottom.IsChecked != false;
+
+            double extW = 0, extH = 0, extD, below = 0, dia = 0, gap = 0;
+            if (!ReadMm(DepthExtensionBox, L.T("Sügavus"), out extD)) return;
+            if (!round && (!ReadMm(WidthExtensionBox, L.T("Laius"), out extW) || !ReadMm(HeightExtensionBox, L.T("Kõrgus"), out extH))) return;
+            if (bottom && AddBelowCheck.IsChecked == true && !ReadMm(BelowBox, L.T("Varu all"), out below)) return;
+            if (round)
+            {
+                if (!ReadMm(DiameterBox, L.T("Läbimõõt"), out dia)) return;
+                if (dia <= 0) { ShowResult(L.T("Läbimõõt peab olema suurem kui 0."), true); DiameterBox.Focus(); return; }
+                if (RoundGapCheck.IsChecked == true && !ReadMm(RoundGapBox, L.T("Vahe avade vahel"), out gap)) return;
+            }
+
+            var payload = new OpeningResizePayload
+            {
+                Shape = round ? OpeningShapeKind.Round : OpeningShapeKind.Rectangular,
+                Alignment = bottom ? OpeningAlignment.Bottom : OpeningAlignment.Center,
+                BelowMm = bottom && AddBelowCheck.IsChecked == true ? below : 0.0,
+                ClearanceWidthMm = round ? (double?)null : extW,
+                ClearanceHeightMm = round ? (double?)null : extH,
+                ClearanceDepthMm = extD,
+                DiameterMm = round ? dia : (double?)null,
+                Count = round ? CurrentCount : (int?)null,
+                GapMm = round ? gap : 0.0
+            };
+            var apply = _editApply;
+            EndEdit();
+            apply?.Invoke(payload);
+        }
+        #endregion
 
         /// <summary>Shows the options that matter for the chosen shape (or the custom family note).</summary>
         private void UpdateShapeUi()
@@ -735,6 +840,7 @@ namespace RedeliAvad
         private void CollapseManager()
         {
             if (!_isManagerOpen) return;
+            EndEdit(); // editing belongs to the manager's rows
 
             ManagerPanel.Deactivate();
             ManagerPanel.Visibility = System.Windows.Visibility.Collapsed;

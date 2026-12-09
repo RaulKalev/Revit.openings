@@ -210,7 +210,29 @@
                                 Kind="InformationOutline" />
                             <TextBlock x:Name="ResultText" Style="{StaticResource Type.Secondary}" />
                         </DockPanel>
-                        <Grid>
+                        <!--  Edit mode (changing placed openings from the manager): same form, other actions  -->
+                        <Grid x:Name="EditActions" Visibility="Collapsed">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="8" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Button
+                                Click="EditCancel_Click"
+                                Style="{StaticResource Button.Secondary}"
+                                Content="{local:Tr 'Loobu'}" />
+                            <Button
+                                x:Name="EditApplyButton"
+                                Grid.Column="2"
+                                Click="EditApply_Click"
+                                Style="{StaticResource Button.Primary}">
+                                <StackPanel Orientation="Horizontal">
+                                    <materialDesign:PackIcon Kind="Check" Style="{StaticResource ButtonIconLabel}" />
+                                    <TextBlock Text="{local:Tr 'Rakenda'}" />
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+                        <Grid x:Name="CreateActions">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="8" />
@@ -302,7 +324,34 @@
                             </DockPanel>
                         </Button>
 
+                        <!--  Edit mode banner  -->
+                        <Border
+                            x:Name="EditBanner"
+                            Margin="0,12,0,0"
+                            Padding="14,12"
+                            Background="{DynamicResource Accent.Subtle}"
+                            CornerRadius="10"
+                            Visibility="Collapsed">
+                            <DockPanel>
+                                <materialDesign:PackIcon
+                                    Width="20"
+                                    Height="20"
+                                    Margin="0,0,12,0"
+                                    VerticalAlignment="Top"
+                                    Foreground="{DynamicResource Accent.Text}"
+                                    Kind="PencilOutline" />
+                                <StackPanel>
+                                    <TextBlock x:Name="EditTitleText" FontWeight="SemiBold" />
+                                    <TextBlock
+                                        Margin="0,2,0,0"
+                                        Style="{StaticResource Type.Caption}"
+                                        Text="{local:Tr 'Muuda allpool kuju, paigutust ja varu ning vajuta „Rakenda“. Ümarad avad ja kuju muutmine paigutavad avad uuesti.'}" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+
                         <!--  1. Model  -->
+                        <StackPanel x:Name="ModelSection">
                         <TextBlock Style="{StaticResource SectionCaption}" Text="{local:Tr '1. Mudel'}" />
                         <Border Style="{StaticResource Card}">
                             <DockPanel>
@@ -316,6 +365,7 @@
                             </DockPanel>
                         </Border>
                         <TextBlock Style="{StaticResource SectionHelp}" Text="{local:Tr 'Vali arhitektuuri või konstruktsiooni link. Avad tehakse sinna, kus selle faili kaablirennid läbivad selle mudeli seinu või talasid.'}" />
+                        </StackPanel>
 
                         <!--  2. Shape  -->
                         <TextBlock Style="{StaticResource SectionCaption}" Text="{local:Tr '2. Ava kuju'}" />
@@ -598,6 +648,7 @@
                         <TextBlock Style="{StaticResource SectionHelp}" Text="{local:Tr 'Varu lisatakse redeli mõõtudele. Sügavus on seina paksus pluss varu mõlemal pool.'}" />
 
                         <!--  Created openings  -->
+                        <StackPanel x:Name="CreatedSection">
                         <TextBlock Style="{StaticResource SectionCaption}" Text="{local:Tr 'Loodud avad'}" />
                         <Border Style="{StaticResource Card}">
                             <DockPanel>
@@ -635,6 +686,7 @@
                                 </StackPanel>
                             </DockPanel>
                         </Border>
+                        </StackPanel>
                     </StackPanel>
                 </ScrollViewer>
             </DockPanel>

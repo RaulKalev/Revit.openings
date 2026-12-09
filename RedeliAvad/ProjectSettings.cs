@@ -57,6 +57,8 @@ namespace RedeliAvad
         public double ExtHeightMm { get; set; } = 50;
 
         public double RoundDiameterMm { get; set; } = 110;
+        public ProjectSettings Clone() => (ProjectSettings)MemberwiseClone();
+
         public int RoundCount { get; set; } = 1;
         /// <summary>Keep a gap between round openings that don't fit the tray width (off = touching).</summary>
         public bool RoundGap { get; set; }

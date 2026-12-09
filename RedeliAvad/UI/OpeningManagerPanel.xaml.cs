@@ -577,6 +577,19 @@ namespace RedeliAvad
                 return;
             }
 
+            // Preferred: the window's own creation form, so changing looks exactly like creating.
+            var editor = Window.GetWindow(this) as IOpeningEditor;
+            if (editor != null)
+            {
+                editor.BeginEdit(live, payload =>
+                {
+                    if (_handler == null) return;
+                    _handler.ResizePayload = payload;
+                    RaiseBulk(live, OpeningManagerRequest.Resize);
+                });
+                return;
+            }
+
             // Prefill from the first opening (a mixed selection gets the same new settings).
             var first = live[0];
             var spec = PlacementSpec.TryParse(first.Placement);

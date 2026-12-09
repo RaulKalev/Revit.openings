@@ -314,6 +314,10 @@ namespace RedeliAvad
             ["Kuju"] = "Shape",
             ["Ava ulatub redeli põhjast nii palju allapoole (0 = põhjaga samal kõrgusel)"] = "The opening reaches this far below the tray bottom (0 = level with the bottom)",
             ["Varu lisatakse redeli mõõtudele, nagu avade loomisel. Ümarad avad ja kuju muutmine paigutavad avad uuesti."] = "Clearance is added to the tray size, the same as when creating openings. Round openings and shape changes are placed again.",
+            ["Rakenda"] = "Apply",
+            ["Muudad üht ava"] = "Changing 1 opening",
+            ["Muudad {0} ava"] = "Changing {0} openings",
+            ["Muuda allpool kuju, paigutust ja varu ning vajuta „Rakenda“. Ümarad avad ja kuju muutmine paigutavad avad uuesti."] = "Change the shape, position and clearance below, then press “Apply”. Round openings and shape changes are placed again.",
         };
     }
 }
