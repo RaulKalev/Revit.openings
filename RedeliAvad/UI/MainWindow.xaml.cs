@@ -415,6 +415,10 @@ namespace RedeliAvad
             ModelSection.Visibility = off;
             CreatedSection.Visibility = off;
             SettingsButton.IsEnabled = !editing;
+            // The table steps back while the form is being used to change its rows.
+            ManagerPanel.IsHitTestVisible = !editing;
+            ManagerPanel.Focusable = !editing;
+            ManagerPanel.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(editing ? 0.35 : 1.0, TimeSpan.FromMilliseconds(180)));
         }
 
         private void EndEdit()
