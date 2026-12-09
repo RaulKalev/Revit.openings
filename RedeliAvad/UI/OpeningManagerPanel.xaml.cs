@@ -712,7 +712,7 @@ namespace RedeliAvad
             var fixable = SelectedRows().Count(i => i.CanFix);
             FixSelectedButton.IsEnabled = fixable > 0;
             FixSelectedText.Text = fixable > 1 ? L.F("Paranda {0} ava", fixable) : L.T("Paranda valitud");
-            BulkBar.Visibility = selected > 1 ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
+            BulkBar.Visibility = selected > 0 ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
             BulkCountText.Text = L.F("{0} valitud", selected);
         }
 
