@@ -20,6 +20,8 @@ namespace RedeliAvad
         public double BelowMm { get; set; }
         public double RoundDiameterMm { get; set; } = 110;
         public int RoundCount { get; set; } = 1;
+        /// <summary>Gap between round openings that don't fit the tray width (0 = side by side, touching).</summary>
+        public double RoundGapMm { get; set; }
 
         public bool SkipDuplicates { get; set; }
         public double ProximityTol { get; set; } = 5.0 / 304.8; // ~5 mm
@@ -184,7 +186,7 @@ namespace RedeliAvad
                     var trayWidthMm = double.IsNaN(trayWidth) ? 0.0 : OpeningGeometry.FeetToMm(trayWidth);
                     var trayHeightMm = double.IsNaN(trayHeight) ? 0.0 : OpeningGeometry.FeetToMm(trayHeight);
                     var trayDir = OpeningGeometry.GetDirection(tray, null);
-                    var rowOffsets = PlacementSpec.RowOffsetsMm(trayWidthMm, count, isRound ? RoundDiameterMm : 0.0);
+                    var rowOffsets = PlacementSpec.RowOffsetsMm(trayWidthMm, count, isRound ? RoundDiameterMm : 0.0, RoundGapMm);
 
                     foreach (var (hostElem, hostS) in hostSolids)
                     {

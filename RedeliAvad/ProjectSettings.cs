@@ -58,6 +58,9 @@ namespace RedeliAvad
 
         public double RoundDiameterMm { get; set; } = 110;
         public int RoundCount { get; set; } = 1;
+        /// <summary>Keep a gap between round openings that don't fit the tray width (off = touching).</summary>
+        public bool RoundGap { get; set; }
+        public double RoundGapMm { get; set; } = 10;
 
         // ------------------------------------------------------------------ storage
 

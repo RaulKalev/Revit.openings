@@ -470,10 +470,29 @@
                                         <!--  Last child fills the row, so the label wraps instead of being cut off.  -->
                                         <TextBlock Style="{StaticResource FormLabel}" Text="{local:Tr 'Avasid redeli kohta'}" />
                                     </DockPanel>
+                                    <Border Style="{StaticResource RowSeparator}" />
+                                    <DockPanel>
+                                        <TextBlock
+                                            DockPanel.Dock="Right"
+                                            Style="{StaticResource Unit}"
+                                            Text="mm" />
+                                        <TextBox
+                                            x:Name="RoundGapBox"
+                                            DockPanel.Dock="Right"
+                                            AutomationProperties.Name="Gap between round openings in millimetres"
+                                            IsEnabled="{Binding IsChecked, ElementName=RoundGapCheck}"
+                                            Style="{StaticResource Input.Mm}"
+                                            Text="10" />
+                                        <CheckBox
+                                            x:Name="RoundGapCheck"
+                                            Content="{local:Tr 'Vahe avade vahel'}"
+                                            Style="{StaticResource Input.Check}"
+                                            ToolTip="{local:Tr 'Kui avad redeli laiusele ei mahu, jäetakse nende vahele see vahe'}" />
+                                    </DockPanel>
                                     <TextBlock
                                         Margin="0,6,0,0"
                                         Style="{StaticResource Type.Caption}"
-                                        Text="{local:Tr 'Avad jaotatakse ühtlaselt üle redeli laiuse. Kui need ei mahu, jäetakse nende vahele vähemalt 10 mm.'}" />
+                                        Text="{local:Tr 'Avad jaotatakse ühtlaselt üle redeli laiuse. Kui need ei mahu, pannakse need kõrvuti.'}" />
                                 </StackPanel>
                             </StackPanel>
                         </Border>

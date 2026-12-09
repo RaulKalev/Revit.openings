@@ -105,7 +105,7 @@ namespace RedeliAvad
         /// Bump when the form's layout changes: the next time the window opens it sizes itself to show the whole
         /// form without scrolling. After that the user's own size is remembered and wins again.
         /// </summary>
-        private const int CurrentLayoutVersion = 2;
+        private const int CurrentLayoutVersion = 3;
 
         private void FitToContentIfLayoutChanged()
         {
@@ -154,6 +154,8 @@ namespace RedeliAvad
                 TolMmBox.LostFocus += (_, __) => SaveGlobalSettings();
                 AddBelowCheck.Checked += (_, __) => { UpdateAlignHelp(); SaveSettings(); };
                 AddBelowCheck.Unchecked += (_, __) => { UpdateAlignHelp(); SaveSettings(); };
+                RoundGapCheck.Checked += (_, __) => SaveSettings();
+                RoundGapCheck.Unchecked += (_, __) => SaveSettings();
                 foreach (var box in ProjectMmBoxes) box.LostFocus += (_, __) => SaveSettings();
             }
             catch (Exception ex)
@@ -177,7 +179,7 @@ namespace RedeliAvad
 
         private Document CurrentDoc => _doc ?? _uiDoc?.Document;
 
-        private IEnumerable<TextBox> ProjectMmBoxes => new[] { WidthExtensionBox, DepthExtensionBox, HeightExtensionBox, BelowBox, DiameterBox };
+        private IEnumerable<TextBox> ProjectMmBoxes => new[] { WidthExtensionBox, DepthExtensionBox, HeightExtensionBox, BelowBox, DiameterBox, RoundGapBox };
 
         /// <summary>First use in a project: start from the last values used on this computer.</summary>
         private ProjectSettings DefaultsFromGlobalConfig()
@@ -219,6 +221,8 @@ namespace RedeliAvad
             AlignBottom.IsChecked = s.Alignment == OpeningAlignment.Bottom;
             AlignCenter.IsChecked = s.Alignment == OpeningAlignment.Center;
             AddBelowCheck.IsChecked = s.AddBelow;
+            RoundGapCheck.IsChecked = s.RoundGap;
+            RoundGapBox.Text = s.RoundGapMm.ToString("0.##");
             BelowBox.Text = s.BelowMm.ToString("0.##");
 
             WidthExtensionBox.Text = s.ExtWidthMm.ToString("0.##");
@@ -240,10 +244,12 @@ namespace RedeliAvad
             s.Shape = ShapeRoundTile.IsChecked == true ? OpeningShapeKind.Round : OpeningShapeKind.Rectangular;
             s.Alignment = AlignCenter.IsChecked == true ? OpeningAlignment.Center : OpeningAlignment.Bottom;
             s.AddBelow = AddBelowCheck.IsChecked == true;
+            s.RoundGap = RoundGapCheck.IsChecked == true;
             s.RoundCount = CurrentCount;
 
             double v;
             if (TryParseMm(BelowBox.Text, out v) && v >= 0) s.BelowMm = v;
+            if (TryParseMm(RoundGapBox.Text, out v) && v >= 0) s.RoundGapMm = v;
             if (TryParseMm(WidthExtensionBox.Text, out v) && v >= 0) s.ExtWidthMm = v;
             if (TryParseMm(DepthExtensionBox.Text, out v) && v >= 0) s.ExtDepthMm = v;
             if (TryParseMm(HeightExtensionBox.Text, out v) && v >= 0) s.ExtHeightMm = v;
@@ -624,6 +630,9 @@ namespace RedeliAvad
             _handler.BelowMm = AlignBottom.IsChecked == true && AddBelowCheck.IsChecked == true ? belowMm : 0.0;
             _handler.RoundDiameterMm = diameterMm;
             _handler.RoundCount = CurrentCount;
+            double gapMm = 0.0;
+            if (round && RoundGapCheck.IsChecked == true && !ReadMm(RoundGapBox, L.T("Vahe avade vahel"), out gapMm)) return;
+            _handler.RoundGapMm = round && RoundGapCheck.IsChecked == true ? gapMm : 0.0;
             _handler.SkipDuplicates = OnlyOncePerLocation.IsChecked == true;
             _handler.ProximityTol = UnitUtils.ConvertToInternalUnits(tolMm, UnitTypeId.Millimeters);
             _handler.ExtWidth = UnitUtils.ConvertToInternalUnits(extWmm, UnitTypeId.Millimeters);

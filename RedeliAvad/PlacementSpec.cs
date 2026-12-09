@@ -73,20 +73,17 @@ namespace RedeliAvad
         }
 
         /// <summary>Evenly spaced centre offsets of n circles across a tray of the given width.</summary>
-        /// <summary>Smallest gap between two round openings in a row, so they never overlap.</summary>
-        public const double MinGapMm = 10.0;
-
         /// <summary>
         /// Lateral offsets (mm, from the tray centre line) of <paramref name="count"/> round openings.
-        /// They are spread evenly over the tray width; when they don't fit, they keep at least
-        /// <see cref="MinGapMm"/> between them and the row grows past the tray edges, still centred.
+        /// They are spread evenly over the tray width; when they don't fit, they sit side by side
+        /// (<paramref name="gapMm"/> apart, 0 = touching) and the row grows past the tray edges, still centred.
         /// </summary>
-        public static IList<double> RowOffsetsMm(double trayWidthMm, int count, double diameterMm = 0.0)
+        public static IList<double> RowOffsetsMm(double trayWidthMm, int count, double diameterMm = 0.0, double gapMm = 0.0)
         {
             var n = Math.Max(1, count);
             var w = trayWidthMm > 0.1 ? trayWidthMm : 0.0;
             var pitch = w / n;
-            if (diameterMm > 0.1) pitch = Math.Max(pitch, diameterMm + MinGapMm);
+            if (diameterMm > 0.1) pitch = Math.Max(pitch, diameterMm + Math.Max(0.0, gapMm));
             return Enumerable.Range(0, n).Select(i => (i - (n - 1) / 2.0) * pitch).ToList();
         }
 
