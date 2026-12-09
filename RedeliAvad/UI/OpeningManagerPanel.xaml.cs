@@ -128,7 +128,7 @@ namespace RedeliAvad
         private void RequestRefresh()
         {
             if (ValidateButton != null) ValidateButton.IsEnabled = false;
-            SetStatusMessage(L.T("Valideerin..."), false);
+            SetStatusMessage(L.T("Värskendan..."), false);
             _handler.Request = OpeningManagerRequest.Refresh;
             _event.Raise();
         }
@@ -245,8 +245,8 @@ namespace RedeliAvad
             {
                 SummaryText.Text = L.T("Hallatavaid avasid pole laaditud.");
                 ShowEmptyState(PackIconKind.TableSearch, L.T("Avasid pole veel"),
-                    L.T("Siin näed kõiki pluginaga loodud avasid ja seda, kas need on veel õiges kohas. Loo avad vasakult paneelilt või vajuta „Valideeri“."),
-                    L.T("Valideeri"));
+                    L.T("Siin näed kõiki pluginaga loodud avasid ja seda, kas need on veel õiges kohas. Loo avad vasakult paneelilt või vajuta „Värskenda“."),
+                    L.T("Värskenda"));
                 return;
             }
 
@@ -465,7 +465,7 @@ namespace RedeliAvad
             host.ShowSheet(new SheetRequest
             {
                 Title = L.T("Märgi ava lubatuks?"),
-                Message = L.T("Lubatud ava jäetakse valideerimisel vahele, kuni märge eemaldatakse."),
+                Message = L.T("Lubatud ava jäetakse kontrollimisel vahele, kuni märge eemaldatakse."),
                 InputLabel = L.T("Põhjus (valikuline)"),
                 PrimaryText = L.T("Märgi lubatuks"),
                 SecondaryText = L.T("Loobu"),
@@ -526,7 +526,7 @@ namespace RedeliAvad
             host.ShowSheet(new SheetRequest
             {
                 Title = L.F("Märgi {0} ava lubatuks?", rows.Count),
-                Message = L.T("Lubatud ava jäetakse valideerimisel vahele, kuni märge eemaldatakse."),
+                Message = L.T("Lubatud ava jäetakse kontrollimisel vahele, kuni märge eemaldatakse."),
                 InputLabel = L.T("Põhjus (valikuline)"),
                 PrimaryText = L.T("Märgi lubatuks"),
                 SecondaryText = L.T("Loobu"),
@@ -650,7 +650,7 @@ namespace RedeliAvad
             var validated = "";
             DateTime utc;
             if (DateTime.TryParse(item.LastValidated, null, System.Globalization.DateTimeStyles.RoundtripKind, out utc))
-                validated = " · " + L.F("valideeritud {0}", utc.ToLocalTime().ToString("dd.MM.yyyy HH:mm"));
+                validated = " · " + L.F("kontrollitud {0}", utc.ToLocalTime().ToString("dd.MM.yyyy HH:mm"));
             DetailStatus.Text = item.StatusText + " · " + L.F("nihe {0}", item.OffsetText) +
                                 " · " + L.F("varu {0} mm", item.ClearanceMm.ToString("0")) + validated;
             DetailHelp.Text = OpeningStatusInfo.GetHelp(item.Status);
@@ -882,7 +882,7 @@ namespace RedeliAvad
                     }
                     foreach (var r in dirtyRows)
                         r.IsDirty = true;
-                    SetStatusMessage(L.T("Mudel on muutunud – vajuta „Valideeri“ värskendamiseks."), false);
+                    SetStatusMessage(L.T("Mudel on muutunud – vajuta „Värskenda“."), false);
                 }));
             }
             catch (Exception ex)

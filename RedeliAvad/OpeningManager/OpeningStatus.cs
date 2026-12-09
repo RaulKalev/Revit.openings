@@ -70,8 +70,8 @@ namespace RedeliAvad
                 case OpeningStatus.SizeMismatch: return "Ava on redeli jaoks liiga väike. „Paranda“ teeb selle õigeks suuruseks.";
                 case OpeningStatus.ShapeMismatch: return "Ava kuju ei sobi redeliga.";
                 case OpeningStatus.Allowed: return "Märgitud lubatuks – haldur ei kontrolli seda ava, kuni märge eemaldatakse.";
-                case OpeningStatus.NeedsReview: return "Mudel on muutunud. Vajuta „Valideeri“, et ava uuesti kontrollida.";
-                default: return "Ava andmeid ei õnnestunud lugeda. Proovi „Valideeri“ või eemalda seos.";
+                case OpeningStatus.NeedsReview: return "Mudel on muutunud. Vajuta „Värskenda“, et ava uuesti kontrollida.";
+                default: return "Ava andmeid ei õnnestunud lugeda. Proovi „Värskenda“ või eemalda seos.";
             }
         }
 

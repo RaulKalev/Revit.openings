@@ -85,7 +85,7 @@ namespace RedeliAvad
                 catch (Exception ex)
                 {
                     OpeningManagerLog.Error("Validation failed for opening " + fi.Id, ex);
-                    item = BuildErrorItem(fi, L.T("Valideerimine ebaõnnestus: ") + ex.Message);
+                    item = BuildErrorItem(fi, L.T("Värskendamine ebaõnnestus: ") + ex.Message);
                 }
 
                 items.Add(item);
