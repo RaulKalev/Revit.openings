@@ -50,6 +50,9 @@ public class ThemeManager
     /// <summary>The "how it works" guide was shown once (first start on this computer).</summary>
     public bool GuideShown { get; set; }
 
+    /// <summary>Which window layout the saved size belongs to; an older value makes the window fit its content once.</summary>
+    public int LayoutVersion { get; set; }
+
     public event EventHandler ThemeChanged;
 
     public ThemeManager(Window window)
@@ -237,6 +240,7 @@ public class ThemeManager
             if (config.ContainsKey("ExtHeightMm")) ExtHeightMm = Convert.ToDouble(config["ExtHeightMm"]);
             if (config.ContainsKey("Language")) Language = Convert.ToString(config["Language"]);
             if (config.ContainsKey("GuideShown")) GuideShown = Convert.ToBoolean(config["GuideShown"]);
+            if (config.ContainsKey("LayoutVersion")) LayoutVersion = Convert.ToInt32(config["LayoutVersion"]);
         }
         catch { /* ignore */ }
     }
@@ -270,7 +274,8 @@ public class ThemeManager
                 ["ExtDepthMm"] = ExtDepthMm,
                 ["ExtHeightMm"] = ExtHeightMm,
                 ["Language"] = Language,
-                ["GuideShown"] = GuideShown
+                ["GuideShown"] = GuideShown,
+                ["LayoutVersion"] = LayoutVersion
             };
 
             Directory.CreateDirectory(Path.GetDirectoryName(ConfigFilePath));

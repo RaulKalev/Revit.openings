@@ -38,7 +38,11 @@
 
             <!--  Grouped-form row: label left, control right, hairline between rows  -->
             <Style x:Key="FormLabel" BasedOn="{StaticResource Type.Label}" TargetType="{x:Type TextBlock}">
-                <Setter Property="Width" Value="104" />
+                <Setter Property="MinWidth" Value="104" />
+                <Setter Property="Margin" Value="0,0,8,0" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+                <Setter Property="TextTrimming" Value="None" />
                 <Setter Property="Foreground" Value="{DynamicResource Text.Primary}" />
                 <Setter Property="FontSize" Value="{StaticResource FontSize.Body}" />
             </Style>
@@ -219,22 +223,23 @@
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
                             <Button
-                                Click="Run_Selected_Click"
-                                Style="{StaticResource Button.Secondary}"
-                                ToolTip="{local:Tr 'Vali Revitis kaablirennid, seejärel vajuta siia: avad luuakse ainult nendele'}">
-                                <StackPanel Orientation="Horizontal">
-                                    <materialDesign:PackIcon Kind="SelectionDrag" Style="{StaticResource ButtonIconLabel}" />
-                                    <TextBlock Text="{local:Tr 'Loo valitud'}" />
-                                </StackPanel>
-                            </Button>
-                            <Button
-                                Grid.Column="2"
                                 Click="Run_Click"
-                                Style="{StaticResource Button.Primary}"
+                                Style="{StaticResource Button.Secondary}"
                                 ToolTip="{local:Tr 'Leia kõik kohad, kus kaablirennid läbivad seinu või talasid, ja loo neisse avad'}">
                                 <StackPanel Orientation="Horizontal">
                                     <materialDesign:PackIcon Kind="VectorIntersection" Style="{StaticResource ButtonIconLabel}" />
                                     <TextBlock Text="{local:Tr 'Loo kõik avad'}" />
+                                </StackPanel>
+                            </Button>
+                            <!--  Most used action: primary, on the right.  -->
+                            <Button
+                                Grid.Column="2"
+                                Click="Run_Selected_Click"
+                                Style="{StaticResource Button.Primary}"
+                                ToolTip="{local:Tr 'Vali Revitis kaablirennid, seejärel vajuta siia: avad luuakse ainult nendele'}">
+                                <StackPanel Orientation="Horizontal">
+                                    <materialDesign:PackIcon Kind="SelectionDrag" Style="{StaticResource ButtonIconLabel}" />
+                                    <TextBlock Text="{local:Tr 'Loo valitud'}" />
                                 </StackPanel>
                             </Button>
                         </Grid>
@@ -242,6 +247,7 @@
                 </Border>
 
                 <ScrollViewer
+                    x:Name="FormScroll"
                     Focusable="False"
                     HorizontalScrollBarVisibility="Disabled"
                     VerticalScrollBarVisibility="Auto">
@@ -429,7 +435,6 @@
                                     </DockPanel>
                                     <Border Style="{StaticResource RowSeparator}" />
                                     <DockPanel>
-                                        <TextBlock Style="{StaticResource FormLabel}" Text="{local:Tr 'Avasid redeli kohta'}" />
                                         <StackPanel
                                             HorizontalAlignment="Right"
                                             DockPanel.Dock="Right"
@@ -462,12 +467,13 @@
                                                     Kind="Plus" />
                                             </Button>
                                         </StackPanel>
-                                        <TextBlock />
+                                        <!--  Last child fills the row, so the label wraps instead of being cut off.  -->
+                                        <TextBlock Style="{StaticResource FormLabel}" Text="{local:Tr 'Avasid redeli kohta'}" />
                                     </DockPanel>
                                     <TextBlock
                                         Margin="0,6,0,0"
                                         Style="{StaticResource Type.Caption}"
-                                        Text="{local:Tr 'Avad jaotatakse ühtlaselt üle redeli laiuse.'}" />
+                                        Text="{local:Tr 'Avad jaotatakse ühtlaselt üle redeli laiuse. Kui need ei mahu, jäetakse nende vahele vähemalt 10 mm.'}" />
                                 </StackPanel>
                             </StackPanel>
                         </Border>

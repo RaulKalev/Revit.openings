@@ -41,7 +41,7 @@ namespace RedeliAvad
             ["Avasid redeli kohta"] = "Openings per tray",
             ["Vähem"] = "Fewer",
             ["Rohkem"] = "More",
-            ["Avad jaotatakse ühtlaselt üle redeli laiuse."] = "Openings are spread evenly across the tray width.",
+            ["Avad jaotatakse ühtlaselt üle redeli laiuse. Kui need ei mahu, jäetakse nende vahele vähemalt 10 mm."] = "Openings are spread evenly across the tray width. If they don't fit, they keep at least 10 mm between them.",
             ["Perekonnad Ava ja Ava_Umar on pluginas kaasas ja laaditakse projekti esimesel kasutusel automaatselt."] = "The Ava and Ava_Umar families come with the plugin and load into the project automatically the first time.",
             ["Oma perekond: {0} : {1}"] = "Own family: {0} : {1}",
             ["3. Paigutus redelil"] = "3. Position on the tray",

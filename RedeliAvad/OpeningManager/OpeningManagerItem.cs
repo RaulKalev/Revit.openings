@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using System.ComponentModel;
 using Autodesk.Revit.DB;
@@ -103,12 +104,24 @@ namespace RedeliAvad
         public bool IsRound => OpeningShape == "Round" || (PlacementSpec.TryParse(Placement)?.IsRound ?? false);
         public bool NeedsMove { get; set; }
 
+        // ---------- grouping (round openings placed together on one tray) ----------
+        /// <summary>
+        /// Set on the row that stands for a group: every opening of one tray × wall crossing that was placed
+        /// as a row of round openings. Null for an ordinary row. The list includes this item itself.
+        /// </summary>
+        public List<OpeningManagerItem> Members { get; set; }
+
+        public bool IsGroup => Members != null && Members.Count > 1;
+
+        /// <summary>The openings this row acts on: the group's members, or just this one.</summary>
+        public List<OpeningManagerItem> All => IsGroup ? Members : new List<OpeningManagerItem> { this };
+
         // ---------- derived texts ----------
         public string SizeText
         {
             get
             {
-                if (DiameterMm > 0.1) return "Ø" + DiameterMm.ToString("0");
+                if (DiameterMm > 0.1) return "Ø" + DiameterMm.ToString("0") + (IsGroup ? " × " + Members.Count : "");
                 if (WidthMm > 0.1 || HeightMm > 0.1)
                     return WidthMm.ToString("0") + "×" + HeightMm.ToString("0");
                 return "–";

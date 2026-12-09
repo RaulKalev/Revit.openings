@@ -140,11 +140,11 @@ namespace RedeliAvad
                 var selectedUid = (ItemsGrid.SelectedItem as OpeningManagerItem)?.OpeningUniqueId;
 
                 _items.Clear();
-                foreach (var it in items) _items.Add(it);
+                foreach (var it in OpeningGrouping.Collapse(items)) _items.Add(it);
 
                 if (!string.IsNullOrEmpty(selectedUid))
                 {
-                    var again = _items.FirstOrDefault(x => x.OpeningUniqueId == selectedUid);
+                    var again = _items.FirstOrDefault(x => x.All.Any(m => m.OpeningUniqueId == selectedUid));
                     if (again != null) ItemsGrid.SelectedItem = again;
                 }
 
@@ -290,6 +290,8 @@ namespace RedeliAvad
         {
             if (item == null || _handler == null) return;
             _handler.TargetItem = item;
+            // A grouped row (round openings of one crossing) acts on all of its openings.
+            _handler.TargetItems = item.IsGroup ? item.All : null;
             _handler.Request = request;
             _event.Raise();
         }
@@ -354,6 +356,7 @@ namespace RedeliAvad
         {
             var item = ItemFromSender(sender);
             if (item == null || !item.CanFix) return;
+            if (item.IsGroup) { FixRows(item.All.Where(i => i.CanFix).ToList()); return; }
 
             Confirm(item.IsRecreate ? L.T("Taasloo ava?") : L.T("Paranda ava?"), BuildFixDescription(item),
                 item.IsRecreate ? L.T("Taasloo") : L.T("Paranda"), false, () =>
@@ -366,7 +369,11 @@ namespace RedeliAvad
 
         private void FixSelected_Click(object sender, RoutedEventArgs e)
         {
-            var fixable = ItemsGrid.SelectedItems.Cast<OpeningManagerItem>().Where(i => i.CanFix).ToList();
+            FixRows(SelectedRows().Where(i => i.CanFix).ToList());
+        }
+
+        private void FixRows(List<OpeningManagerItem> fixable)
+        {
             if (fixable.Count == 0)
             {
                 SetStatusMessage(L.T("Valikus pole ühtegi parandatavat rida."), true);
@@ -495,7 +502,7 @@ namespace RedeliAvad
         // ----- bulk actions (selection bar) -----
 
         private List<OpeningManagerItem> SelectedRows() =>
-            ItemsGrid.SelectedItems.Cast<OpeningManagerItem>().ToList();
+            ItemsGrid.SelectedItems.Cast<OpeningManagerItem>().SelectMany(i => i.All).ToList();
 
         private void RaiseBulk(List<OpeningManagerItem> rows, OpeningManagerRequest request)
         {
@@ -551,7 +558,7 @@ namespace RedeliAvad
         // ----- missing openings on the plan -----
 
         private List<OpeningManagerItem> MissingRows() =>
-            _items.Where(i => i.Status == OpeningStatus.MissingOpening).ToList();
+            _items.SelectMany(i => i.All).Where(i => i.Status == OpeningStatus.MissingOpening).ToList();
 
         private void ShowOnPlan_Click(object sender, RoutedEventArgs e)
         {
@@ -591,7 +598,7 @@ namespace RedeliAvad
         private void UpdatePlanButton()
         {
             if (PlanButton == null) return;
-            var missing = _items.Count(i => i.Status == OpeningStatus.MissingOpening);
+            var missing = MissingRows().Count;
             PlanButton.Visibility = missing > 0 || _planMarkersOn ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
             PlanButtonText.Text = _planMarkersOn ? L.T("Peida plaanilt") : L.F("Näita plaanil ({0})", missing);
         }
@@ -612,7 +619,7 @@ namespace RedeliAvad
         {
             if (FixSelectedButton == null) return;
             var selected = ItemsGrid.SelectedItems.Count;
-            var fixable = ItemsGrid.SelectedItems.Cast<OpeningManagerItem>().Count(i => i.CanFix);
+            var fixable = SelectedRows().Count(i => i.CanFix);
             FixSelectedButton.IsEnabled = fixable > 0;
             FixSelectedText.Text = fixable > 1 ? L.F("Paranda {0} ava", fixable) : L.T("Paranda valitud");
             BulkBar.Visibility = selected > 1 ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;

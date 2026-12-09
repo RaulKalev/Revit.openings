@@ -101,6 +101,32 @@ namespace RedeliAvad
                 Math.Min(SystemParameters.VirtualScreenTop + SystemParameters.VirtualScreenHeight - Height, _themeManager.WindowTop));
         }
 
+        /// <summary>
+        /// Bump when the form's layout changes: the next time the window opens it sizes itself to show the whole
+        /// form without scrolling. After that the user's own size is remembered and wins again.
+        /// </summary>
+        private const int CurrentLayoutVersion = 2;
+
+        private void FitToContentIfLayoutChanged()
+        {
+            if (_themeManager.LayoutVersion >= CurrentLayoutVersion) return;
+            _themeManager.LayoutVersion = CurrentLayoutVersion;
+            FitHeightToContent();
+            _themeManager.SaveConfig();
+        }
+
+        /// <summary>Grows or shrinks the window so the form needs no scrollbar (kept on the screen).</summary>
+        private void FitHeightToContent()
+        {
+            if (FormScroll == null || WindowState != WindowState.Normal) return;
+            UpdateLayout();
+            var overflow = FormScroll.ExtentHeight - FormScroll.ViewportHeight;
+            var work = SystemParameters.WorkArea;
+            var target = Math.Max(MinHeight, Math.Min(work.Height, Height + overflow));
+            Height = target;
+            if (Top + Height > work.Bottom) Top = Math.Max(work.Top, work.Bottom - Height);
+        }
+
         private void InitializeData()
         {
             _loadingUi = true;
@@ -380,6 +406,8 @@ namespace RedeliAvad
         private void MainWindow_Loaded(object sender, RoutedEventArgs e)
         {
             InitializeData();
+            // After the form has its final content (shape options etc.), so the measured height is right.
+            Dispatcher.BeginInvoke(new Action(FitToContentIfLayoutChanged), System.Windows.Threading.DispatcherPriority.Loaded);
         }
 
         private void MainWindow_Closing(object sender, CancelEventArgs e)

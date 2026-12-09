@@ -184,7 +184,7 @@ namespace RedeliAvad
                     var trayWidthMm = double.IsNaN(trayWidth) ? 0.0 : OpeningGeometry.FeetToMm(trayWidth);
                     var trayHeightMm = double.IsNaN(trayHeight) ? 0.0 : OpeningGeometry.FeetToMm(trayHeight);
                     var trayDir = OpeningGeometry.GetDirection(tray, null);
-                    var rowOffsets = PlacementSpec.RowOffsetsMm(trayWidthMm, count);
+                    var rowOffsets = PlacementSpec.RowOffsetsMm(trayWidthMm, count, isRound ? RoundDiameterMm : 0.0);
 
                     foreach (var (hostElem, hostS) in hostSolids)
                     {
