@@ -811,7 +811,8 @@ namespace RedeliAvad
             Dispatcher.BeginInvoke(new Action(() =>
             {
                 if (_sheet != sheet) return;
-                if (sheet.HasFields && _sheetFieldBoxes.Count > 0) { _sheetFieldBoxes[0].Focus(); _sheetFieldBoxes[0].SelectAll(); }
+                var firstBox = sheet.HasFields ? FirstSheetFieldBox() : null;
+                if (firstBox != null) { firstBox.Focus(); firstBox.SelectAll(); }
                 else if (sheet.HasInput) SheetInput.Focus();
                 else if (sheet.IsDestructive && sheet.HasSecondary) SheetSecondary.Focus(); // destructive is never the default
                 else SheetPrimary.Focus();
@@ -829,16 +830,49 @@ namespace RedeliAvad
         }
 
         private readonly List<TextBox> _sheetFieldBoxes = new List<TextBox>();
+        private readonly List<FrameworkElement> _sheetFieldRows = new List<FrameworkElement>();
+        private readonly List<int> _sheetChoice = new List<int>();
 
         private void BuildSheetFields(SheetRequest r)
         {
             SheetFieldsPanel.Children.Clear();
             _sheetFieldBoxes.Clear();
+            _sheetFieldRows.Clear();
+            _sheetChoice.Clear();
             SheetFieldsPanel.Visibility = r.HasFields ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
             if (!r.HasFields) return;
 
-            foreach (var f in r.Fields)
+            var group = "SheetChoice" + Guid.NewGuid().ToString("N");
+            for (int fi = 0; fi < r.Fields.Count; fi++)
             {
+                var f = r.Fields[fi];
+                var idx = fi;
+                _sheetChoice.Add((int)Math.Round(f.Value));
+                if (f.IsChoice)
+                {
+                    var rowPanel = new StackPanel { Margin = new Thickness(0, 4, 0, 6) };
+                    rowPanel.Children.Add(new TextBlock { Text = f.Label ?? "", Style = (Style)FindResource("FormLabel"), Margin = new Thickness(0, 0, 0, 4) });
+                    var grid = new System.Windows.Controls.Primitives.UniformGrid { Columns = f.Options.Length };
+                    for (int oi = 0; oi < f.Options.Length; oi++)
+                    {
+                        var opt = oi;
+                        var rb = new RadioButton
+                        {
+                            Content = f.Options[oi],
+                            GroupName = group + fi,
+                            Style = (Style)FindResource("Segment"),
+                            IsChecked = (int)Math.Round(f.Value) == oi
+                        };
+                        rb.Checked += (_, __) => { _sheetChoice[idx] = opt; UpdateSheetFieldVisibility(r); };
+                        grid.Children.Add(rb);
+                    }
+                    rowPanel.Children.Add(new Border { Style = (Style)FindResource("Segmented"), Child = grid });
+                    SheetFieldsPanel.Children.Add(rowPanel);
+                    _sheetFieldRows.Add(rowPanel);
+                    _sheetFieldBoxes.Add(null);
+                    continue;
+                }
+
                 var row = new DockPanel { Margin = new Thickness(0, 4, 0, 4) };
                 var unit = new TextBlock { Text = f.Unit ?? "", Style = (Style)FindResource("Unit") };
                 DockPanel.SetDock(unit, Dock.Right);
@@ -855,16 +889,37 @@ namespace RedeliAvad
                 row.Children.Add(box);
                 row.Children.Add(label);
                 SheetFieldsPanel.Children.Add(row);
+                _sheetFieldRows.Add(row);
                 _sheetFieldBoxes.Add(box);
             }
+            UpdateSheetFieldVisibility(r);
         }
 
-        /// <summary>Copies the field values back; false (and focus on the bad field) when one isn't a valid number.</summary>
+        private bool IsSheetFieldShown(SheetRequest r, SheetField f)
+        {
+            if (f.ShowWhen == null) return true;
+            var i = r.Fields.IndexOf(f.ShowWhen);
+            return i >= 0 && IsSheetFieldShown(r, f.ShowWhen) && _sheetChoice[i] == f.ShowWhenIndex;
+        }
+
+        private void UpdateSheetFieldVisibility(SheetRequest r)
+        {
+            for (int i = 0; i < r.Fields.Count && i < _sheetFieldRows.Count; i++)
+                _sheetFieldRows[i].Visibility = IsSheetFieldShown(r, r.Fields[i]) ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
+        }
+
+        private TextBox FirstSheetFieldBox() =>
+            _sheetFieldBoxes.FirstOrDefault(b => b != null && b.IsVisible) ?? _sheetFieldBoxes.FirstOrDefault(b => b != null);
+
+        /// <summary>Copies the field values back; false (and focus on the bad field) when a shown one isn't a valid number.</summary>
         private bool ReadSheetFields(SheetRequest r)
         {
             for (int i = 0; i < r.Fields.Count && i < _sheetFieldBoxes.Count; i++)
             {
                 var f = r.Fields[i];
+                f.WasShown = IsSheetFieldShown(r, f);
+                if (f.IsChoice) { f.Value = _sheetChoice[i]; continue; }
+                if (!f.WasShown) continue;
                 var box = _sheetFieldBoxes[i];
                 double v;
                 if (!TryParseMm(box.Text, out v) || v < f.Min || v > f.Max || (f.IsInteger && Math.Abs(v - Math.Round(v)) > 1e-9))

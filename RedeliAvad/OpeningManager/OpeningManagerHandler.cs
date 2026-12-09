@@ -35,6 +35,10 @@ namespace RedeliAvad
         public double? DiameterMm { get; set; }
         public int? Count { get; set; }
         public double GapMm { get; set; }
+        /// <summary>New shape / position on the tray (null = keep). BelowMm: how far a bottom-aligned opening reaches below the tray.</summary>
+        public OpeningShapeKind? Shape { get; set; }
+        public OpeningAlignment? Alignment { get; set; }
+        public double? BelowMm { get; set; }
     }
 
     /// <summary>Everything a Fix/Recreate operation needs, captured on the UI thread.</summary>
@@ -551,9 +555,11 @@ namespace RedeliAvad
 
                     try
                     {
-                        if (spec0 != null && spec0.IsRound)
+                        var wasRound = spec0 != null && spec0.IsRound;
+                        var toRound = r.Shape.HasValue ? r.Shape.Value == OpeningShapeKind.Round : wasRound;
+                        if (wasRound || toRound)
                         {
-                            if (ResizeRoundRow(doc, g.ToList(), live.Select(x => x.Fi).ToList(), first.Rec, spec0, source, st, host, ht, srcW, srcH, dir, r))
+                            if (RebuildRow(doc, g.ToList(), live.Select(x => x.Fi).ToList(), first.Rec, spec0, source, st, host, ht, srcW, srcH, dir, r))
                                 changed += live.Count;
                             else failed += live.Count;
                         }
@@ -593,8 +599,12 @@ namespace RedeliAvad
             var clrD = r.ClearanceDepthMm ?? rec.ClearanceDepthMm;
 
             if (spec == null) spec = new PlacementSpec { Shape = OpeningShapeKind.Rectangular, Alignment = OpeningAlignment.Center, BottomMm = rec.ClearanceHeightMm };
+            var wasBottom = spec.Alignment == OpeningAlignment.Bottom;
+            if (r.Alignment.HasValue) spec.Alignment = r.Alignment.Value;
             spec.TopMm = clrH;
-            if (spec.Alignment == OpeningAlignment.Center) spec.BottomMm = clrH; // bottom alignment keeps its "below" value
+            spec.BottomMm = spec.Alignment == OpeningAlignment.Center
+                ? clrH
+                : Math.Max(0.0, r.BelowMm ?? (wasBottom ? spec.BottomMm : 0.0));
 
             var center = OpeningValidationService.ExpectedCenter(source, st, host, ht, spec, srcH, dir);
             var depthNow = rec.OpeningDepthMm > 0.1 ? rec.OpeningDepthMm : OpeningGeometry.FeetToMm(GetParamFt(fi, "Depth"));
@@ -625,18 +635,34 @@ namespace RedeliAvad
             return p != null && p.StorageType == StorageType.Double ? p.AsDouble() : 0.0;
         }
 
-        /// <summary>Round row: deletes its openings and places the row again with the new diameter / count.</summary>
-        private bool ResizeRoundRow(Document doc, List<OpeningManagerItem> groupItems, List<FamilyInstance> live, OpeningLinkRecord rec,
+        /// <summary>
+        /// Rebuilds the openings of one crossing: used for round rows (new diameter / count) and for shape changes
+        /// (rectangle ↔ round). The old openings are deleted and the new ones placed and linked like at creation.
+        /// </summary>
+        private bool RebuildRow(Document doc, List<OpeningManagerItem> groupItems, List<FamilyInstance> live, OpeningLinkRecord rec,
             PlacementSpec spec0, Element source, Transform st, Element host, Transform ht, double srcW, double srcH, XYZ dir,
             OpeningResizePayload r)
         {
-            var d = r.DiameterMm ?? spec0.DiameterMm;
-            var n = Math.Max(1, r.Count ?? spec0.Count);
+            var wasRound = spec0 != null && spec0.IsRound;
+            var shape = r.Shape ?? (wasRound ? OpeningShapeKind.Round : OpeningShapeKind.Rectangular);
+            var round = shape == OpeningShapeKind.Round;
+            var alignment = r.Alignment ?? (spec0 != null ? spec0.Alignment : OpeningAlignment.Center);
+            var wasBottom = spec0 != null && spec0.Alignment == OpeningAlignment.Bottom;
+
+            var clrW = r.ClearanceWidthMm ?? rec.ClearanceMm;
+            var clrH = r.ClearanceHeightMm ?? rec.ClearanceHeightMm;
             var clrD = r.ClearanceDepthMm ?? rec.ClearanceDepthMm;
+            var below = Math.Max(0.0, r.BelowMm ?? (wasBottom && spec0 != null ? spec0.BottomMm : 0.0));
+            var d = r.DiameterMm ?? (wasRound ? spec0.DiameterMm : 110.0);
+            var n = round ? Math.Max(1, r.Count ?? (wasRound ? spec0.Count : 1)) : 1;
+
             var wallMm = (rec.OpeningDepthMm > 0.1 ? rec.OpeningDepthMm : OpeningGeometry.FeetToMm(GetParamFt(live[0], "Depth"))) - 2.0 * rec.ClearanceDepthMm;
             var depthMm = Math.Max(1.0, wallMm + 2.0 * clrD);
 
-            var symbol = BuiltInFamilies.GetRoundSymbol(doc, d);
+            FamilySymbol symbol;
+            if (round) symbol = BuiltInFamilies.GetRoundSymbol(doc, d);
+            else if (!wasRound && live[0].Symbol != null) symbol = live[0].Symbol; // keep the user's own rectangular family
+            else symbol = BuiltInFamilies.GetRectSymbol(doc);
             if (symbol == null)
             {
                 Notify(L.T("Ava perekonda ei õnnestunud laadida. Vali oma perekond seadetes."), true);
@@ -644,7 +670,7 @@ namespace RedeliAvad
             }
             if (!symbol.IsActive) { symbol.Activate(); doc.Regenerate(); }
 
-            // Old row out (live openings and the index entries of deleted ones of this crossing).
+            // Old openings out (live ones and the index entries of deleted ones of this crossing).
             foreach (var it in groupItems) OpeningLinkStorage.RemoveIndexEntry(doc, it.OpeningUniqueId);
             foreach (var fi in live)
             {
@@ -653,24 +679,25 @@ namespace RedeliAvad
             }
 
             var hostLink = string.IsNullOrEmpty(rec.HostLinkInstanceUniqueId) ? null : doc.GetElement(rec.HostLinkInstanceUniqueId) as RevitLinkInstance;
-            var offsets = PlacementSpec.RowOffsetsMm(srcW, n, d, r.GapMm);
+            var offsets = round ? PlacementSpec.RowOffsetsMm(srcW, n, d, r.GapMm) : new List<double> { 0.0 };
             for (int i = 0; i < n; i++)
             {
                 var spec = new PlacementSpec
                 {
-                    Shape = OpeningShapeKind.Round,
-                    Alignment = spec0.Alignment,
-                    TopMm = spec0.TopMm,
-                    BottomMm = spec0.BottomMm,
-                    DiameterMm = d,
+                    Shape = shape,
+                    Alignment = alignment,
+                    TopMm = clrH,
+                    BottomMm = alignment == OpeningAlignment.Bottom ? below : clrH,
+                    DiameterMm = round ? d : 0.0,
                     Count = n,
                     Index = i,
                     LateralMm = offsets[i]
                 };
                 var center = OpeningValidationService.ExpectedCenter(source, st, host, ht, spec, srcH, dir);
                 if (center == null) return false;
-                CreateManagedOpening(doc, symbol, source, st, host, hostLink, center, spec,
-                    d, d, depthMm, rec.ClearanceMm, rec.ClearanceHeightMm, clrD);
+                var w = round ? d : srcW + 2.0 * clrW;
+                var h = round ? d : OpeningValidationService.ExpectedHeightMm(srcH, spec, clrH);
+                CreateManagedOpening(doc, symbol, source, st, host, hostLink, center, spec, w, h, depthMm, clrW, clrH, clrD);
             }
             return true;
         }

@@ -47,6 +47,17 @@ namespace RedeliAvad
         public double Max { get; set; } = 100000;
         public bool IsInteger { get; set; }
         public string ToolTip { get; set; }
+
+        /// <summary>Non-null = a segmented choice instead of a number; <see cref="Value"/> is the chosen index.</summary>
+        public string[] Options { get; set; }
+        public bool IsChoice => Options != null && Options.Length > 0;
+
+        /// <summary>Shown only while the choice field <see cref="ShowWhen"/> has <see cref="ShowWhenIndex"/> selected.</summary>
+        public SheetField ShowWhen { get; set; }
+        public int ShowWhenIndex { get; set; }
+
+        /// <summary>False when the field was hidden at completion (its value was not edited).</summary>
+        public bool WasShown { get; set; } = true;
     }
 
     /// <summary>Implemented by the window that hosts sheets (MainWindow).</summary>

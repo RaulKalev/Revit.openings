@@ -577,30 +577,27 @@ namespace RedeliAvad
                 return;
             }
 
-            var rect = live.FirstOrDefault(i => !i.IsRound);
-            var round = live.FirstOrDefault(i => i.IsRound);
-            var roundSpec = round != null ? PlacementSpec.TryParse(round.Placement) : null;
+            // Prefill from the first opening (a mixed selection gets the same new settings).
+            var first = live[0];
+            var spec = PlacementSpec.TryParse(first.Placement);
+            var isRound = first.IsRound;
+            var isBottom = spec != null && spec.Alignment == OpeningAlignment.Bottom;
 
-            var fields = new List<SheetField>();
-            SheetField fW = null, fH = null, fN = null, fDia = null, fGap = null;
-            if (rect != null)
-            {
-                fW = new SheetField { Label = L.T("Laiuse varu"), Value = rect.ClearanceMm, ToolTip = L.T("Lisatakse redeli mõlemale küljele") };
-                fH = new SheetField { Label = L.T("Kõrguse varu"), Value = rect.ClearanceHeightMm, ToolTip = L.T("Lisatakse redeli kohale (keskel paigutusel ka alla)") };
-                fields.Add(fW);
-                fields.Add(fH);
-            }
-            var fD = new SheetField { Label = L.T("Sügavuse varu"), Value = live[0].ClearanceDepthMm, ToolTip = L.T("Lisatakse seina mõlemale poolele") };
-            fields.Add(fD);
-            if (round != null)
-            {
-                fDia = new SheetField { Label = L.T("Läbimõõt"), Value = round.DiameterMm > 0.1 ? round.DiameterMm : 110, Min = 1 };
-                fN = new SheetField { Label = L.T("Avasid redeli kohta"), Unit = "", IsInteger = true, Min = 1, Max = 12, Value = roundSpec != null ? roundSpec.Count : 1 };
-                fGap = new SheetField { Label = L.T("Vahe avade vahel"), Value = 0, ToolTip = L.T("Kui avad redeli laiusele ei mahu, jäetakse nende vahele see vahe") };
-                fields.Add(fDia);
-                fields.Add(fN);
-                fields.Add(fGap);
-            }
+            var fShape = new SheetField { Label = L.T("Kuju"), Options = new[] { L.T("Ristkülik"), L.T("Ümar") }, Value = isRound ? 1 : 0 };
+            var fAlign = new SheetField { Label = L.T("Paigutus redelil"), Options = new[] { L.T("Redeli põhjaga"), L.T("Keskel") }, Value = isBottom ? 0 : 1 };
+            var fBelow = new SheetField { Label = L.T("Varu all"), Value = isBottom ? spec.BottomMm : 0, ShowWhen = fAlign, ShowWhenIndex = 0,
+                                          ToolTip = L.T("Ava ulatub redeli põhjast nii palju allapoole (0 = põhjaga samal kõrgusel)") };
+            var fW = new SheetField { Label = L.T("Laiuse varu"), Value = first.ClearanceMm, ShowWhen = fShape, ShowWhenIndex = 0,
+                                      ToolTip = L.T("Lisatakse redeli mõlemale küljele") };
+            var fH = new SheetField { Label = L.T("Kõrguse varu"), Value = first.ClearanceHeightMm, ShowWhen = fShape, ShowWhenIndex = 0,
+                                      ToolTip = L.T("Lisatakse redeli kohale (keskel paigutusel ka alla)") };
+            var fD = new SheetField { Label = L.T("Sügavuse varu"), Value = first.ClearanceDepthMm, ToolTip = L.T("Lisatakse seina mõlemale poolele") };
+            var fDia = new SheetField { Label = L.T("Läbimõõt"), Value = isRound && first.DiameterMm > 0.1 ? first.DiameterMm : 110, Min = 1, ShowWhen = fShape, ShowWhenIndex = 1 };
+            var fN = new SheetField { Label = L.T("Avasid redeli kohta"), Unit = "", IsInteger = true, Min = 1, Max = 12,
+                                      Value = isRound && spec != null ? spec.Count : 1, ShowWhen = fShape, ShowWhenIndex = 1 };
+            var fGap = new SheetField { Label = L.T("Vahe avade vahel"), Value = 0, ShowWhen = fShape, ShowWhenIndex = 1,
+                                        ToolTip = L.T("Kui avad redeli laiusele ei mahu, jäetakse nende vahele see vahe") };
+            var fields = new List<SheetField> { fShape, fAlign, fBelow, fW, fH, fD, fDia, fN, fGap };
 
             var host = Window.GetWindow(this) as ISheetPresenter;
             if (host == null) return;
@@ -608,24 +605,27 @@ namespace RedeliAvad
             var count = live.Count;
             host.ShowSheet(new SheetRequest
             {
-                Title = count == 1 ? L.T("Muuda ava suurust") : L.F("Muuda {0} ava suurust", count),
-                Message = round != null
-                    ? L.T("Varu lisatakse redeli mõõtudele. Ümarad avad paigutatakse uuesti uue läbimõõdu ja arvuga.")
-                    : L.T("Varu lisatakse redeli mõõtudele, nagu avade loomisel."),
+                Title = count == 1 ? L.T("Muuda ava") : L.F("Muuda {0} ava", count),
+                Message = L.T("Varu lisatakse redeli mõõtudele, nagu avade loomisel. Ümarad avad ja kuju muutmine paigutavad avad uuesti."),
                 Fields = fields,
                 PrimaryText = L.T("Muuda"),
                 SecondaryText = L.T("Loobu"),
                 Completed = (ok, _) =>
                 {
                     if (!ok || _handler == null) return;
+                    var toRound = (int)fShape.Value == 1;
+                    var toBottom = (int)fAlign.Value == 0;
                     _handler.ResizePayload = new OpeningResizePayload
                     {
-                        ClearanceWidthMm = fW != null ? fW.Value : (double?)null,
-                        ClearanceHeightMm = fH != null ? fH.Value : (double?)null,
+                        Shape = toRound ? OpeningShapeKind.Round : OpeningShapeKind.Rectangular,
+                        Alignment = toBottom ? OpeningAlignment.Bottom : OpeningAlignment.Center,
+                        BelowMm = toBottom ? fBelow.Value : 0.0,
+                        ClearanceWidthMm = toRound ? (double?)null : fW.Value,
+                        ClearanceHeightMm = toRound ? (double?)null : fH.Value,
                         ClearanceDepthMm = fD.Value,
-                        DiameterMm = fDia != null ? fDia.Value : (double?)null,
-                        Count = fN != null ? (int)Math.Round(fN.Value) : (int?)null,
-                        GapMm = fGap != null ? fGap.Value : 0.0
+                        DiameterMm = toRound ? fDia.Value : (double?)null,
+                        Count = toRound ? (int)Math.Round(fN.Value) : (int?)null,
+                        GapMm = toRound ? fGap.Value : 0.0
                     };
                     RaiseBulk(live, OpeningManagerRequest.Resize);
                 }
