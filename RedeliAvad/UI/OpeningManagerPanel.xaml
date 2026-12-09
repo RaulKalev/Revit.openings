@@ -60,30 +60,43 @@
                 Click="ClosePanel_Click"
                 DockPanel.Dock="Right"
                 Style="{StaticResource Button.Icon}"
-                ToolTip="Sulge haldur">
+                ToolTip="{local:Tr 'Sulge haldur'}">
                 <materialDesign:PackIcon
                     Width="16"
                     Height="16"
                     Kind="Close" />
             </Button>
             <Button
+                x:Name="PlanButton"
+                Margin="0,0,8,0"
+                Click="ShowOnPlan_Click"
+                DockPanel.Dock="Right"
+                Style="{StaticResource Button.Secondary}"
+                ToolTip="{local:Tr 'Näita kustutatud avade asukohti korruse plaanil punaste märkidega'}"
+                Visibility="Collapsed">
+                <StackPanel Orientation="Horizontal">
+                    <materialDesign:PackIcon Kind="MapMarkerAlertOutline" Style="{StaticResource ButtonIconLabel}" />
+                    <TextBlock x:Name="PlanButtonText" Text="{local:Tr 'Näita plaanil'}" />
+                </StackPanel>
+            </Button>
+            <Button
                 x:Name="ValidateButton"
                 Click="Validate_Click"
                 DockPanel.Dock="Right"
                 Style="{StaticResource Button.Secondary}"
-                ToolTip="Skaneeri mudel ja valideeri kõik hallatavad avad (F5)">
+                ToolTip="{local:Tr 'Skaneeri mudel ja valideeri kõik hallatavad avad (F5)'}">
                 <StackPanel Orientation="Horizontal">
                     <materialDesign:PackIcon Kind="Refresh" Style="{StaticResource ButtonIconLabel}" />
-                    <TextBlock Text="Valideeri" />
+                    <TextBlock Text="{local:Tr 'Valideeri'}" />
                 </StackPanel>
             </Button>
             <StackPanel VerticalAlignment="Center">
-                <TextBlock Style="{StaticResource Type.Title}" Text="Avade haldur" />
+                <TextBlock Style="{StaticResource Type.Title}" Text="{local:Tr 'Avade haldur'}" />
                 <TextBlock
                     x:Name="SummaryText"
                     Margin="0,2,0,0"
                     Style="{StaticResource Type.Secondary}"
-                    Text="Vajuta „Valideeri“, et laadida avad."
+                    Text="{local:Tr 'Vajuta „Valideeri“, et laadida avad.'}"
                     TextTrimming="CharacterEllipsis"
                     TextWrapping="NoWrap" />
             </StackPanel>
@@ -96,7 +109,7 @@
                 Padding="30,0,8,0"
                 AutomationProperties.Name="Search openings"
                 Style="{StaticResource Input.Text}"
-                Tag="Otsi ava, allikat, alust, korrust…"
+                Tag="{local:Tr 'Otsi ava, allikat, alust, korrust…'}"
                 TextChanged="SearchBox_TextChanged" />
             <materialDesign:PackIcon
                 Width="16"
@@ -117,38 +130,38 @@
             <RadioButton
                 x:Name="ChipAll"
                 Checked="Chip_Checked"
-                Content="Kõik"
+                Content="{local:Tr 'Kõik'}"
                 GroupName="OpeningFilter"
                 IsChecked="True"
                 Style="{StaticResource Chip}"
                 Tag="All" />
             <RadioButton
                 Checked="Chip_Checked"
-                Content="Vajab ülevaatust"
+                Content="{local:Tr 'Vajab ülevaatust'}"
                 GroupName="OpeningFilter"
                 Style="{StaticResource Chip}"
                 Tag="NeedsReview" />
             <RadioButton
                 Checked="Chip_Checked"
-                Content="Joondamata"
+                Content="{local:Tr 'Joondamata'}"
                 GroupName="OpeningFilter"
                 Style="{StaticResource Chip}"
                 Tag="NotAligned" />
             <RadioButton
                 Checked="Chip_Checked"
-                Content="Puudub"
+                Content="{local:Tr 'Puudub'}"
                 GroupName="OpeningFilter"
                 Style="{StaticResource Chip}"
                 Tag="Missing" />
             <RadioButton
                 Checked="Chip_Checked"
-                Content="Joondatud"
+                Content="{local:Tr 'Joondatud'}"
                 GroupName="OpeningFilter"
                 Style="{StaticResource Chip}"
                 Tag="Aligned" />
             <RadioButton
                 Checked="Chip_Checked"
-                Content="Lubatud"
+                Content="{local:Tr 'Lubatud'}"
                 GroupName="OpeningFilter"
                 Style="{StaticResource Chip}"
                 Tag="Allowed" />
@@ -160,13 +173,13 @@
                 Background="{DynamicResource Separator}" />
             <RadioButton
                 Checked="Chip_Checked"
-                Content="Vertikaalne"
+                Content="{local:Tr 'Vertikaalne'}"
                 GroupName="OpeningFilter"
                 Style="{StaticResource Chip}"
                 Tag="Vertical" />
             <RadioButton
                 Checked="Chip_Checked"
-                Content="Horisontaalne"
+                Content="{local:Tr 'Horisontaalne'}"
                 GroupName="OpeningFilter"
                 Style="{StaticResource Chip}"
                 Tag="Horizontal" />
@@ -187,7 +200,7 @@
                         <!--  Status: glyph + word (never colour alone)  -->
                         <DataGridTemplateColumn
                             Width="172"
-                            Header="Staatus"
+                            Header="{local:Tr 'Staatus'}"
                             SortMemberPath="StatusText">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
@@ -202,7 +215,7 @@
                         <DataGridTemplateColumn
                             Width="*"
                             MinWidth="110"
-                            Header="Allikas"
+                            Header="{local:Tr 'Allikas'}"
                             SortMemberPath="SourceDisplayName">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
@@ -217,7 +230,7 @@
                         <DataGridTemplateColumn
                             Width="*"
                             MinWidth="110"
-                            Header="Alus"
+                            Header="{local:Tr 'Alus'}"
                             SortMemberPath="HostDisplayName">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
@@ -232,7 +245,7 @@
                         <DataGridTemplateColumn
                             Width="*"
                             MinWidth="96"
-                            Header="Ava"
+                            Header="{local:Tr 'Ava'}"
                             SortMemberPath="OpeningTypeName">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
@@ -250,13 +263,13 @@
                         <DataGridTextColumn
                             Width="76"
                             Binding="{Binding OffsetText}"
-                            Header="Nihe"
+                            Header="{local:Tr 'Nihe'}"
                             SortMemberPath="OffsetMm" />
 
                         <DataGridTextColumn
                             Width="76"
                             Binding="{Binding LevelName}"
-                            Header="Korrus" />
+                            Header="{local:Tr 'Korrus'}" />
 
                         <!--  Row actions: the frequent two, the rest in "…"  -->
                         <DataGridTemplateColumn Width="100" CanUserResize="False">
@@ -267,7 +280,7 @@
                                             AutomationProperties.Name="Go to opening"
                                             Click="GoTo_Click"
                                             Style="{StaticResource Button.Icon}"
-                                            ToolTip="Mine ava juurde">
+                                            ToolTip="{local:Tr 'Mine ava juurde'}">
                                             <materialDesign:PackIcon
                                                 Width="16"
                                                 Height="16"
@@ -278,7 +291,7 @@
                                             Click="Fix_Click"
                                             IsEnabled="{Binding CanFix}"
                                             Style="{StaticResource Button.Icon}"
-                                            ToolTip="Paranda / uuenda ava">
+                                            ToolTip="{local:Tr 'Paranda / uuenda ava'}">
                                             <materialDesign:PackIcon
                                                 Width="16"
                                                 Height="16"
@@ -288,32 +301,37 @@
                                             AutomationProperties.Name="More actions"
                                             Click="More_Click"
                                             Style="{StaticResource Button.Icon}"
-                                            ToolTip="Rohkem tegevusi">
+                                            ToolTip="{local:Tr 'Rohkem tegevusi'}">
                                             <materialDesign:PackIcon
                                                 Width="16"
                                                 Height="16"
                                                 Kind="DotsHorizontal" />
                                             <Button.ContextMenu>
                                                 <ContextMenu>
-                                                    <MenuItem Click="SelectOpening_Click" Header="Vali ava">
+                                                    <MenuItem Click="SelectOpening_Click" Header="{local:Tr 'Vali ava'}">
                                                         <MenuItem.Icon>
                                                             <materialDesign:PackIcon Kind="CursorDefaultOutline" Style="{StaticResource MenuIcon}" />
                                                         </MenuItem.Icon>
                                                     </MenuItem>
-                                                    <MenuItem Click="SelectSource_Click" Header="Vali allikas">
+                                                    <MenuItem Click="SelectSource_Click" Header="{local:Tr 'Vali allikas'}">
                                                         <MenuItem.Icon>
                                                             <materialDesign:PackIcon Kind="SelectSearch" Style="{StaticResource MenuIcon}" />
                                                         </MenuItem.Icon>
                                                     </MenuItem>
-                                                    <MenuItem Click="HighlightPair_Click" Header="Näita paari (ava + allikas + alus)">
+                                                    <MenuItem Click="HighlightPair_Click" Header="{local:Tr 'Näita paari (ava + allikas + alus)'}">
                                                         <MenuItem.Icon>
                                                             <materialDesign:PackIcon Kind="EyeOutline" Style="{StaticResource MenuIcon}" />
+                                                        </MenuItem.Icon>
+                                                    </MenuItem>
+                                                    <MenuItem Click="RowShowOnPlan_Click" Header="{local:Tr 'Näita plaanil'}">
+                                                        <MenuItem.Icon>
+                                                            <materialDesign:PackIcon Kind="MapMarkerOutline" Style="{StaticResource MenuIcon}" />
                                                         </MenuItem.Icon>
                                                     </MenuItem>
                                                     <Separator Style="{StaticResource MenuSeparator}" />
                                                     <MenuItem
                                                         Click="MarkAllowed_Click"
-                                                        Header="Märgi lubatuks…"
+                                                        Header="{local:Tr 'Märgi lubatuks…'}"
                                                         Visibility="{Binding IsAllowedInverse, Converter={StaticResource BoolToVis}}">
                                                         <MenuItem.Icon>
                                                             <materialDesign:PackIcon Kind="ShieldCheckOutline" Style="{StaticResource MenuIcon}" />
@@ -321,13 +339,13 @@
                                                     </MenuItem>
                                                     <MenuItem
                                                         Click="ClearAllowed_Click"
-                                                        Header="Eemalda lubatud märge"
+                                                        Header="{local:Tr 'Eemalda lubatud märge'}"
                                                         Visibility="{Binding IsAllowed, Converter={StaticResource BoolToVis}}">
                                                         <MenuItem.Icon>
                                                             <materialDesign:PackIcon Kind="ShieldOffOutline" Style="{StaticResource MenuIcon}" />
                                                         </MenuItem.Icon>
                                                     </MenuItem>
-                                                    <MenuItem Click="Unlink_Click" Header="Eemalda seos…">
+                                                    <MenuItem Click="Unlink_Click" Header="{local:Tr 'Eemalda seos…'}">
                                                         <MenuItem.Icon>
                                                             <materialDesign:PackIcon Kind="LinkOff" Style="{StaticResource MenuIcon}" />
                                                         </MenuItem.Icon>
@@ -336,7 +354,7 @@
                                                     <MenuItem
                                                         Click="DeleteOpening_Click"
                                                         Foreground="{DynamicResource Status.Error}"
-                                                        Header="Kustuta ava…">
+                                                        Header="{local:Tr 'Kustuta ava…'}">
                                                         <MenuItem.Icon>
                                                             <materialDesign:PackIcon Kind="DeleteOutline" Style="{StaticResource MenuIcon}" />
                                                         </MenuItem.Icon>
@@ -369,21 +387,21 @@
                         x:Name="EmptyTitle"
                         HorizontalAlignment="Center"
                         Style="{StaticResource Type.Section}"
-                        Text="Avasid pole laaditud" />
+                        Text="{local:Tr 'Avasid pole laaditud'}" />
                     <TextBlock
                         x:Name="EmptyMessage"
                         MaxWidth="320"
                         Margin="0,4,0,0"
                         HorizontalAlignment="Center"
                         Style="{StaticResource Type.Secondary}"
-                        Text="Vajuta „Valideeri“, et mudel läbi vaadata."
+                        Text="{local:Tr 'Vajuta „Valideeri“, et mudel läbi vaadata.'}"
                         TextAlignment="Center" />
                     <Button
                         x:Name="EmptyAction"
                         Margin="0,12,0,0"
                         HorizontalAlignment="Center"
                         Click="EmptyAction_Click"
-                        Content="Valideeri"
+                        Content="{local:Tr 'Valideeri'}"
                         Style="{StaticResource Button.Secondary}" />
                 </StackPanel>
             </Grid>
@@ -413,7 +431,7 @@
                     CornerRadius="8"
                     Cursor="Hand"
                     MouseLeftButtonUp="Preview_MouseLeftButtonUp"
-                    ToolTip="Kliki, et liikuda ava juurde mudelis">
+                    ToolTip="{local:Tr 'Kliki, et liikuda ava juurde mudelis'}">
                     <Canvas
                         x:Name="PreviewCanvas"
                         Background="Transparent"
@@ -425,7 +443,7 @@
                     Grid.Column="1"
                     VerticalAlignment="Center"
                     Style="{StaticResource Type.Secondary}"
-                    Text="Vali loendist ava, et näha selle üksikasju." />
+                    Text="{local:Tr 'Vali loendist ava, et näha selle üksikasju.'}" />
 
                 <Grid x:Name="DetailsGrid" Grid.Column="1">
                     <Grid.ColumnDefinitions>
@@ -438,8 +456,9 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
-                    <TextBlock Style="{StaticResource DetailLabel}" Text="Allikas" />
+                    <TextBlock Style="{StaticResource DetailLabel}" Text="{local:Tr 'Allikas'}" />
                     <TextBlock
                         x:Name="DetailSource"
                         Grid.Column="1"
@@ -447,7 +466,7 @@
                     <TextBlock
                         Grid.Row="1"
                         Style="{StaticResource DetailLabel}"
-                        Text="Alus" />
+                        Text="{local:Tr 'Alus'}" />
                     <TextBlock
                         x:Name="DetailHost"
                         Grid.Row="1"
@@ -456,7 +475,7 @@
                     <TextBlock
                         Grid.Row="2"
                         Style="{StaticResource DetailLabel}"
-                        Text="Ava" />
+                        Text="{local:Tr 'Ava'}" />
                     <TextBlock
                         x:Name="DetailOpening"
                         Grid.Row="2"
@@ -465,7 +484,7 @@
                     <TextBlock
                         Grid.Row="3"
                         Style="{StaticResource DetailLabel}"
-                        Text="Staatus" />
+                        Text="{local:Tr 'Staatus'}" />
                     <TextBlock
                         x:Name="DetailStatus"
                         Grid.Row="3"
@@ -475,12 +494,26 @@
                         x:Name="DetailNotesLabel"
                         Grid.Row="4"
                         Style="{StaticResource DetailLabel}"
-                        Text="Märkused" />
+                        Text="{local:Tr 'Märkused'}" />
                     <TextBlock
                         x:Name="DetailNotes"
                         Grid.Row="4"
                         Grid.Column="1"
                         Style="{StaticResource DetailValue}" />
+                    <!--  Built-in help: what this status means and what to do  -->
+                    <DockPanel Grid.Row="5" Grid.ColumnSpan="2" Margin="0,4,0,0">
+                        <materialDesign:PackIcon
+                            Width="14"
+                            Height="14"
+                            Margin="0,1,6,0"
+                            VerticalAlignment="Top"
+                            Foreground="{DynamicResource Accent.Text}"
+                            Kind="LightbulbOnOutline" />
+                        <TextBlock
+                            x:Name="DetailHelp"
+                            Style="{StaticResource Type.Caption}"
+                            TextWrapping="Wrap" />
+                    </DockPanel>
                 </Grid>
             </Grid>
         </Border>
@@ -493,12 +526,54 @@
                 DockPanel.Dock="Right"
                 IsEnabled="False"
                 Style="{StaticResource Button.Primary}"
-                ToolTip="Paranda kõik valitud read (kinnitusega)">
+                ToolTip="{local:Tr 'Paranda kõik valitud read (kinnitusega)'}">
                 <StackPanel Orientation="Horizontal">
                     <materialDesign:PackIcon Kind="AutoFix" Style="{StaticResource ButtonIconLabel}" />
-                    <TextBlock x:Name="FixSelectedText" Text="Paranda valitud" />
+                    <TextBlock x:Name="FixSelectedText" Text="{local:Tr 'Paranda valitud'}" />
                 </StackPanel>
             </Button>
+            <!--  Selection bar: shown when two or more rows are selected  -->
+            <StackPanel
+                x:Name="BulkBar"
+                Margin="0,0,8,0"
+                DockPanel.Dock="Right"
+                Orientation="Horizontal"
+                Visibility="Collapsed">
+                <TextBlock
+                    x:Name="BulkCountText"
+                    Margin="0,0,10,0"
+                    VerticalAlignment="Center"
+                    Style="{StaticResource Type.Secondary}" />
+                <Button
+                    Margin="0,0,6,0"
+                    Click="BulkAllow_Click"
+                    Style="{StaticResource Button.Secondary}"
+                    ToolTip="{local:Tr 'Märgi kõik valitud avad lubatuks'}">
+                    <StackPanel Orientation="Horizontal">
+                        <materialDesign:PackIcon Kind="ShieldCheckOutline" Style="{StaticResource ButtonIconLabel}" />
+                        <TextBlock Text="{local:Tr 'Lubatuks'}" />
+                    </StackPanel>
+                </Button>
+                <Button
+                    Margin="0,0,6,0"
+                    Click="BulkUnlink_Click"
+                    Style="{StaticResource Button.Secondary}"
+                    ToolTip="{local:Tr 'Eemalda kõigi valitud avade seos (avad jäävad mudelisse)'}">
+                    <StackPanel Orientation="Horizontal">
+                        <materialDesign:PackIcon Kind="LinkOff" Style="{StaticResource ButtonIconLabel}" />
+                        <TextBlock Text="{local:Tr 'Eemalda seos'}" />
+                    </StackPanel>
+                </Button>
+                <Button
+                    Click="BulkDelete_Click"
+                    Style="{StaticResource Button.Destructive}"
+                    ToolTip="{local:Tr 'Kustuta kõik valitud avad mudelist'}">
+                    <StackPanel Orientation="Horizontal">
+                        <materialDesign:PackIcon Kind="DeleteOutline" Style="{StaticResource ButtonIconLabel}" />
+                        <TextBlock Text="{local:Tr 'Kustuta'}" />
+                    </StackPanel>
+                </Button>
+            </StackPanel>
             <TextBlock
                 x:Name="StatusMessageText"
                 Margin="0,0,12,0"

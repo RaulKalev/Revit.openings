@@ -45,7 +45,7 @@ namespace RedeliAvad
                 var rec = OpeningLinkStorage.TryReadLink(fi);
                 if (rec == null)
                 {
-                    items.Add(BuildErrorItem(fi, "Seose andmed on vigased või loetamatud."));
+                    items.Add(BuildErrorItem(fi, L.T("Seose andmed on vigased või loetamatud.")));
                     continue;
                 }
 
@@ -85,18 +85,34 @@ namespace RedeliAvad
                 catch (Exception ex)
                 {
                     OpeningManagerLog.Error("Validation failed for opening " + fi.Id, ex);
-                    item = BuildErrorItem(fi, "Valideerimine ebaõnnestus: " + ex.Message);
+                    item = BuildErrorItem(fi, L.T("Valideerimine ebaõnnestus: ") + ex.Message);
                 }
 
                 items.Add(item);
             }
 
-            // Index entries whose opening no longer exists → MissingOpening rows.
+            // Index entries whose opening no longer exists → MissingOpening rows,
+            // unless another opening now stands in the same place (it was replaced) – then the entry is dropped.
+            var replacementPoints = CollectReplacementPoints(doc, items, indexEntries, liveUniqueIds);
+            var replaced = new List<OpeningIndexEntry>();
             foreach (var entry in indexEntries)
             {
                 if (liveUniqueIds.Contains(entry.OpeningUniqueId)) continue;
                 if (doc.GetElement(entry.OpeningUniqueId) != null) continue; // exists but lost its record — rare; skip
-                items.Add(BuildMissingOpeningItem(doc, entry));
+
+                var missing = BuildMissingOpeningItem(doc, entry);
+                if (IsReplaced(missing, entry, items, replacementPoints))
+                {
+                    replaced.Add(entry);
+                    continue;
+                }
+                items.Add(missing);
+            }
+            if (replaced.Count > 0)
+            {
+                foreach (var r in replaced) indexEntries.Remove(r);
+                indexDirty = true;
+                OpeningManagerLog.Info("Dropped " + replaced.Count + " deleted opening(s) that were replaced by new ones.");
             }
 
             if (indexDirty)
@@ -144,13 +160,18 @@ namespace RedeliAvad
                 CanNavigate = true
             };
 
+            var spec = PlacementSpec.TryParse(rec.Notes);
+            item.Placement = rec.Notes ?? "";
+
             // Current opening state
             var lp = opening.Location as LocationPoint;
             item.CurrentCenter = lp != null ? lp.Point : OpeningGeometry.GetLocationPoint(opening, null);
             item.WidthMm = ParamMm(opening, "Width");
             item.HeightMm = ParamMm(opening, "Height");
             item.DepthMm = ParamMm(opening, "Depth");
-            item.DiameterMm = ParamMm(opening, "Diameter");
+            item.DiameterMm = spec != null && spec.IsRound
+                ? (rec.OpeningDiameterMm > 0.1 ? rec.OpeningDiameterMm : spec.DiameterMm)
+                : ParamMm(opening, "Diameter");
             item.LevelName = GetLevelName(doc, opening);
 
             var openingHashNow = OpeningGeometry.ComputeOpeningSignature(opening);
@@ -210,28 +231,31 @@ namespace RedeliAvad
             var hostChanged = !string.IsNullOrEmpty(rec.LastKnownHostGeometryHash) &&
                               hostHashNow != rec.LastKnownHostGeometryHash;
 
-            // ----- expected penetration point -----
+            double srcWmm, srcHmm;
+            GetSourceSizesMm(source, out srcWmm, out srcHmm);
+
+            // ----- expected penetration point (+ the opening's place on the tray) -----
             XYZ expected = null;
             var anythingChanged = sourceChanged || hostChanged || openingChanged;
             if (anythingChanged)
             {
-                expected = OpeningGeometry.ComputeExpectedPenetrationPoint(source, sourceT, host, hostT);
+                expected = ExpectedCenter(source, sourceT, host, hostT, spec, srcHmm, dirNow);
             }
             else
             {
                 // Nothing changed since the last snapshot — the stored center is still valid.
                 expected = OpeningGeometry.TryParseXyz(rec.OpeningCenterXyz);
                 if (expected == null)
-                    expected = OpeningGeometry.ComputeExpectedPenetrationPoint(source, sourceT, host, hostT);
+                    expected = ExpectedCenter(source, sourceT, host, hostT, spec, srcHmm, dirNow);
             }
             item.ExpectedCenter = expected;
 
-            // ----- size expectation -----
-            double srcWmm, srcHmm;
-            GetSourceSizesMm(source, out srcWmm, out srcHmm);
-            var haveSourceSize = !double.IsNaN(srcWmm) && srcWmm > 0.1;
+            // ----- size expectation (round openings keep their chosen diameter) -----
+            var isRound = spec != null && spec.IsRound;
+            var haveSourceSize = !isRound && !double.IsNaN(srcWmm) && srcWmm > 0.1;
+            var haveSourceHeight = !isRound && !double.IsNaN(srcHmm) && srcHmm > 0.1;
             item.ExpectedWidthMm = haveSourceSize ? srcWmm + 2.0 * rec.ClearanceMm : item.WidthMm;
-            item.ExpectedHeightMm = !double.IsNaN(srcHmm) && srcHmm > 0.1 ? srcHmm + 2.0 * rec.ClearanceHeightMm : item.HeightMm;
+            item.ExpectedHeightMm = haveSourceHeight ? ExpectedHeightMm(srcHmm, spec, rec.ClearanceHeightMm) : item.HeightMm;
 
             var thicknessFt = anythingChanged
                 ? OpeningGeometry.MeasureIntersectionThickness(source, sourceT, host, hostT)
@@ -241,7 +265,7 @@ namespace RedeliAvad
                 : item.DepthMm;
 
             var tooNarrow = haveSourceSize && item.WidthMm < item.ExpectedWidthMm - SizeToleranceMm;
-            var tooLow = !double.IsNaN(srcHmm) && srcHmm > 0.1 && item.HeightMm < item.ExpectedHeightMm - SizeToleranceMm;
+            var tooLow = haveSourceHeight && item.HeightMm < item.ExpectedHeightMm - SizeToleranceMm;
             item.NeedsResize = tooNarrow || tooLow;
 
             // ----- offset -----
@@ -257,7 +281,7 @@ namespace RedeliAvad
             {
                 // Elements exist but no longer intersect (or geometry failed) — needs attention.
                 status = OpeningStatus.NotAligned;
-                item.ErrorMessage = "Allikas ja alus ei ristu enam (või geomeetriat ei õnnestunud arvutada).";
+                item.ErrorMessage = L.T("Allikas ja alus ei ristu enam (või geomeetriat ei õnnestunud arvutada).");
                 item.CanFix = false;
             }
             else if (item.NeedsMove)
@@ -271,8 +295,8 @@ namespace RedeliAvad
             else if (item.NeedsResize)
             {
                 status = OpeningStatus.SizeMismatch;
-                item.ErrorMessage = "Ava on allika jaoks liiga väike (vajalik " +
-                                    item.ExpectedWidthMm.ToString("0") + "×" + item.ExpectedHeightMm.ToString("0") + " mm).";
+                item.ErrorMessage = L.F("Ava on allika jaoks liiga väike (vajalik {0}×{1} mm).",
+                                    item.ExpectedWidthMm.ToString("0"), item.ExpectedHeightMm.ToString("0"));
                 item.CanFix = true;
             }
             else
@@ -324,9 +348,13 @@ namespace RedeliAvad
                 ClearanceHeightMm = entry.ClearanceHeightMm,
                 ClearanceDepthMm = entry.ClearanceDepthMm,
                 Status = OpeningStatus.MissingOpening,
-                ErrorMessage = "Ava element on mudelist kustutatud.",
-                IsRecreate = true
+                ErrorMessage = L.T("Ava on mudelist kustutatud."),
+                IsRecreate = true,
+                Placement = entry.Placement ?? "",
+                LastKnownCenter = OpeningGeometry.TryParseXyz(entry.CenterXyz)
             };
+            var spec = PlacementSpec.TryParse(entry.Placement);
+            if (spec != null && spec.IsRound) item.DiameterMm = spec.DiameterMm;
 
             Transform sourceT, hostT;
             string e1, e2;
@@ -338,10 +366,13 @@ namespace RedeliAvad
             var dir = source != null ? OpeningGeometry.GetDirection(source, sourceT) : null;
             item.IsVertical = OpeningGeometry.IsVerticalPenetration(dir, entry.HostCategory);
 
-            // Target for recreation: fresh penetration point, else the last known center.
+            double srcW = double.NaN, srcH = double.NaN;
+            if (source != null) GetSourceSizesMm(source, out srcW, out srcH);
+
+            // Target for recreation: fresh penetration point (+ place on the tray), else the last known center.
             XYZ target = null;
             if (source != null && host != null)
-                target = OpeningGeometry.ComputeExpectedPenetrationPoint(source, sourceT, host, hostT);
+                target = ExpectedCenter(source, sourceT, host, hostT, spec, srcH, dir);
             if (target == null)
                 target = OpeningGeometry.TryParseXyz(entry.CenterXyz);
 
@@ -350,12 +381,10 @@ namespace RedeliAvad
             item.ExpectedHeightMm = entry.HeightMm;
             item.ExpectedDepthMm = entry.DepthMm;
 
-            if (source != null)
+            if (source != null && !(spec != null && spec.IsRound))
             {
-                double w, h;
-                GetSourceSizesMm(source, out w, out h);
-                if (!double.IsNaN(w) && w > 0.1) item.ExpectedWidthMm = w + 2.0 * entry.ClearanceMm;
-                if (!double.IsNaN(h) && h > 0.1) item.ExpectedHeightMm = h + 2.0 * entry.ClearanceHeightMm;
+                if (!double.IsNaN(srcW) && srcW > 0.1) item.ExpectedWidthMm = srcW + 2.0 * entry.ClearanceMm;
+                if (!double.IsNaN(srcH) && srcH > 0.1) item.ExpectedHeightMm = ExpectedHeightMm(srcH, spec, entry.ClearanceHeightMm);
             }
 
             item.CanFix = target != null && !string.IsNullOrEmpty(entry.FamilyName);
@@ -400,7 +429,8 @@ namespace RedeliAvad
                 DepthMm = rec.OpeningDepthMm,
                 ClearanceMm = rec.ClearanceMm,
                 ClearanceHeightMm = rec.ClearanceHeightMm,
-                ClearanceDepthMm = rec.ClearanceDepthMm
+                ClearanceDepthMm = rec.ClearanceDepthMm,
+                Placement = rec.Notes ?? ""
             };
         }
 
@@ -421,7 +451,7 @@ namespace RedeliAvad
 
             if (string.IsNullOrEmpty(uniqueId))
             {
-                error = "Elemendi viide puudub.";
+                error = L.T("Elemendi viide puudub.");
                 return null;
             }
 
@@ -430,34 +460,96 @@ namespace RedeliAvad
                 if (string.IsNullOrEmpty(linkUniqueId))
                 {
                     var el = doc.GetElement(uniqueId);
-                    if (el == null) error = "Element on mudelist kustutatud.";
+                    if (el == null) error = L.T("Element on mudelist kustutatud.");
                     return el;
                 }
 
                 var li = doc.GetElement(linkUniqueId) as RevitLinkInstance;
                 if (li == null)
                 {
-                    error = "Lingitud mudeli eksemplari ei leitud (link eemaldatud?).";
+                    error = L.T("Lingitud mudeli eksemplari ei leitud (link eemaldatud?).");
                     return null;
                 }
 
                 var linkDoc = li.GetLinkDocument();
                 if (linkDoc == null)
                 {
-                    error = "Lingitud mudel pole laaditud.";
+                    error = L.T("Lingitud mudel pole laaditud.");
                     return null;
                 }
 
                 toHost = li.GetTotalTransform();
                 var linked = linkDoc.GetElement(uniqueId);
-                if (linked == null) error = "Element on lingitud mudelist kustutatud.";
+                if (linked == null) error = L.T("Element on lingitud mudelist kustutatud.");
                 return linked;
             }
             catch (Exception ex)
             {
-                error = "Elemendi lahendamine ebaõnnestus: " + ex.Message;
+                error = L.T("Elemendi lahendamine ebaõnnestus: ") + ex.Message;
                 return null;
             }
+        }
+
+        /// <summary>Penetration point of source and host, moved to where the opening sits on the tray.</summary>
+        public static XYZ ExpectedCenter(Element source, Transform sourceT, Element host, Transform hostT,
+            PlacementSpec spec, double sourceHeightMm, XYZ sourceDirection)
+        {
+            var p = OpeningGeometry.ComputeExpectedPenetrationPoint(source, sourceT, host, hostT);
+            if (p == null || spec == null) return p;
+            var h = double.IsNaN(sourceHeightMm) ? 0.0 : sourceHeightMm;
+            return p + spec.CenterOffset(h, sourceDirection);
+        }
+
+        /// <summary>Opening height for a source: from the placement spec, else centred (clearance on both sides).</summary>
+        public static double ExpectedHeightMm(double sourceHeightMm, PlacementSpec spec, double clearanceHeightMm) =>
+            spec != null ? spec.HeightForTrayMm(sourceHeightMm) : sourceHeightMm + 2.0 * clearanceHeightMm;
+
+        /// <summary>Distance within which a new opening counts as the replacement of a deleted one.</summary>
+        public const double ReplacedToleranceMm = 100.0;
+
+        /// <summary>Centres of openings that could have replaced deleted ones: live managed openings plus any
+        /// instance of the families the deleted openings used.</summary>
+        private static List<XYZ> CollectReplacementPoints(Document doc, List<OpeningManagerItem> liveItems,
+            List<OpeningIndexEntry> entries, HashSet<string> liveUniqueIds)
+        {
+            var points = liveItems.Where(i => i.CurrentCenter != null).Select(i => i.CurrentCenter).ToList();
+
+            var families = new HashSet<string>(
+                entries.Where(e => !liveUniqueIds.Contains(e.OpeningUniqueId) && !string.IsNullOrEmpty(e.FamilyName))
+                       .Select(e => e.FamilyName),
+                StringComparer.OrdinalIgnoreCase);
+            if (families.Count == 0) return points;
+
+            foreach (var fi in new FilteredElementCollector(doc)
+                         .OfClass(typeof(FamilyInstance))
+                         .Cast<FamilyInstance>()
+                         .Where(f => f.Symbol != null && f.Symbol.Family != null && families.Contains(f.Symbol.Family.Name)))
+            {
+                var lp = fi.Location as LocationPoint;
+                if (lp != null) points.Add(lp.Point);
+            }
+            return points;
+        }
+
+        /// <summary>
+        /// A deleted opening counts as replaced when a live managed opening links the same source and host
+        /// at the same place on the tray, or any opening of the same family stands where it should be.
+        /// </summary>
+        private static bool IsReplaced(OpeningManagerItem missing, OpeningIndexEntry entry,
+            List<OpeningManagerItem> liveItems, List<XYZ> points)
+        {
+            var tol = OpeningGeometry.MmToFeet(ReplacedToleranceMm);
+            var spots = new[] { missing.ExpectedCenter, OpeningGeometry.TryParseXyz(entry.CenterXyz) }
+                .Where(p => p != null).ToList();
+
+            if (spots.Any(spot => points.Any(p => p.DistanceTo(spot) <= tol)))
+                return true;
+
+            var spec = PlacementSpec.TryParse(entry.Placement);
+            return liveItems.Any(i =>
+                i.Status != OpeningStatus.MissingOpening &&
+                i.SourceUniqueId == entry.SourceUniqueId && i.HostUniqueId == entry.HostUniqueId &&
+                (spec == null || spec.Count <= 1 || (PlacementSpec.TryParse(i.Placement)?.Index ?? -1) == spec.Index));
         }
 
         public static void GetSourceSizesMm(Element source, out double widthMm, out double heightMm)

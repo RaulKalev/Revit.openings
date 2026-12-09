@@ -405,7 +405,8 @@ namespace RedeliAvad
             double depthFt,
             double clearanceWidthFt,
             double clearanceHeightFt,
-            double clearanceDepthFt)
+            double clearanceDepthFt,
+            PlacementSpec spec = null)
         {
             var linkDoc = hostLink != null ? hostLink.GetLinkDocument() : null;
             var linkTransform = hostLink != null ? hostLink.GetTotalTransform() : Transform.Identity;
@@ -441,11 +442,13 @@ namespace RedeliAvad
                 HostDocumentPath = linkDoc != null ? SafePath(linkDoc) : SafePath(doc),
                 HostLinkInstanceUniqueId = hostLink != null ? hostLink.UniqueId : "",
 
-                OpeningType = "Rectangular",
-                OpeningShape = "Rectangular",
+                OpeningType = spec != null && spec.IsRound ? "Round" : "Rectangular",
+                OpeningShape = spec != null && spec.IsRound ? "Round" : "Rectangular",
                 OpeningWidthMm = OpeningGeometry.FeetToMm(widthFt),
                 OpeningHeightMm = OpeningGeometry.FeetToMm(heightFt),
-                OpeningDiameterMm = 0.0,
+                OpeningDiameterMm = spec != null && spec.IsRound ? spec.DiameterMm : 0.0,
+                // Notes carries the placement spec (alignment, clearances, row position).
+                Notes = spec != null ? spec.ToString() : "",
                 OpeningDepthMm = OpeningGeometry.FeetToMm(depthFt),
                 OffsetMm = 0.0,
                 ClearanceMm = OpeningGeometry.FeetToMm(clearanceWidthFt),
@@ -487,7 +490,8 @@ namespace RedeliAvad
                 DepthMm = record.OpeningDepthMm,
                 ClearanceMm = record.ClearanceMm,
                 ClearanceHeightMm = record.ClearanceHeightMm,
-                ClearanceDepthMm = record.ClearanceDepthMm
+                ClearanceDepthMm = record.ClearanceDepthMm,
+                Placement = record.Notes ?? ""
             });
         }
 

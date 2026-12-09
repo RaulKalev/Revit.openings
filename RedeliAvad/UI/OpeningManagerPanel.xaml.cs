@@ -42,6 +42,9 @@ namespace RedeliAvad
         /// <summary>Raised when the user clicks the panel close button (MainWindow collapses the column).</summary>
         public event EventHandler CloseRequested;
 
+        /// <summary>Raised after each validation with the number of rows that need attention (warnings + errors).</summary>
+        public event Action<int> AttentionCountChanged;
+
         public OpeningManagerPanel()
         {
             InitializeComponent();
@@ -52,6 +55,17 @@ namespace RedeliAvad
             PreviewKeyDown += OnPreviewKeyDown;
             UpdateSummary();
             UpdateDetails(null);
+            Loc.LanguageChanged += (s, e) => RefreshTexts();
+        }
+
+        /// <summary>Re-applies the texts built in code (XAML texts follow the language by themselves).</summary>
+        private void RefreshTexts()
+        {
+            UpdateSummary();
+            UpdateSelectionBar();
+            UpdateDetails(ItemsGrid.SelectedItem as OpeningManagerItem);
+            _view?.Refresh();
+            foreach (var it in _items) it.RefreshTexts();
         }
 
         private void OnPreviewKeyDown(object sender, KeyEventArgs e)
@@ -114,7 +128,7 @@ namespace RedeliAvad
         private void RequestRefresh()
         {
             if (ValidateButton != null) ValidateButton.IsEnabled = false;
-            SetStatusMessage("Valideerin...", false);
+            SetStatusMessage(L.T("Valideerin..."), false);
             _handler.Request = OpeningManagerRequest.Refresh;
             _event.Raise();
         }
@@ -139,7 +153,10 @@ namespace RedeliAvad
                 _view.Refresh();
                 UpdateSummary();
                 UpdateDetails(ItemsGrid.SelectedItem as OpeningManagerItem);
-                UpdateFixSelected();
+                UpdateSelectionBar();
+                UpdatePlanButton();
+                AttentionCountChanged?.Invoke(_items.Count(i =>
+                    i.StatusSeverity == OpeningStatusSeverity.Warning || i.StatusSeverity == OpeningStatusSeverity.Error));
             }));
         }
 
@@ -226,9 +243,10 @@ namespace RedeliAvad
 
             if (total == 0)
             {
-                SummaryText.Text = "Hallatavaid avasid pole laaditud.";
-                ShowEmptyState(PackIconKind.TableSearch, "Avasid pole laaditud",
-                    "Vajuta „Valideeri“, et mudel läbi vaadata. Avad luuakse vasakult paneelilt.", "Valideeri");
+                SummaryText.Text = L.T("Hallatavaid avasid pole laaditud.");
+                ShowEmptyState(PackIconKind.TableSearch, L.T("Avasid pole veel"),
+                    L.T("Siin näed kõiki pluginaga loodud avasid ja seda, kas need on veel õiges kohas. Loo avad vasakult paneelilt või vajuta „Valideeri“."),
+                    L.T("Valideeri"));
                 return;
             }
 
@@ -237,16 +255,16 @@ namespace RedeliAvad
             var warn = _items.Count(i => i.StatusSeverity == OpeningStatusSeverity.Warning);
             var err = _items.Count(i => i.StatusSeverity == OpeningStatusSeverity.Error);
 
-            var parts = new List<string> { total + " ava", aligned + " joondatud" };
-            if (warn > 0) parts.Add(warn + " hoiatust");
-            if (err > 0) parts.Add(err + " viga");
-            if (allowed > 0) parts.Add(allowed + " lubatud");
-            if (shown != total) parts.Add("kuvatud " + shown);
+            var parts = new List<string> { L.F("{0} ava", total), L.F("{0} joondatud", aligned) };
+            if (warn > 0) parts.Add(L.F("{0} hoiatust", warn));
+            if (err > 0) parts.Add(L.F("{0} viga", err));
+            if (allowed > 0) parts.Add(L.F("{0} lubatud", allowed));
+            if (shown != total) parts.Add(L.F("kuvatud {0}", shown));
             SummaryText.Text = string.Join(" · ", parts);
 
             if (shown == 0)
-                ShowEmptyState(PackIconKind.FilterOffOutline, "Sobivaid avasid pole",
-                    "Ükski ava ei vasta otsingule või filtrile.", "Tühjenda filter");
+                ShowEmptyState(PackIconKind.FilterOffOutline, L.T("Sobivaid avasid pole"),
+                    L.T("Ükski ava ei vasta otsingule või filtrile."), L.T("Tühjenda filter"));
             else
                 EmptyState.Visibility = System.Windows.Visibility.Collapsed;
         }
@@ -290,7 +308,7 @@ namespace RedeliAvad
                 Title = title,
                 Message = message,
                 PrimaryText = yesText,
-                SecondaryText = "Loobu",
+                SecondaryText = L.T("Loobu"),
                 IsDestructive = destructive,
                 Completed = (ok, _) => { if (ok) onYes(); }
             });
@@ -337,8 +355,8 @@ namespace RedeliAvad
             var item = ItemFromSender(sender);
             if (item == null || !item.CanFix) return;
 
-            Confirm(item.IsRecreate ? "Taasloo ava?" : "Paranda ava?", BuildFixDescription(item),
-                item.IsRecreate ? "Taasloo" : "Paranda", false, () =>
+            Confirm(item.IsRecreate ? L.T("Taasloo ava?") : L.T("Paranda ava?"), BuildFixDescription(item),
+                item.IsRecreate ? L.T("Taasloo") : L.T("Paranda"), false, () =>
                 {
                     _handler.FixPayloads = new List<OpeningFixPayload> { BuildFixPayload(item) };
                     _handler.Request = OpeningManagerRequest.FixItems;
@@ -351,7 +369,7 @@ namespace RedeliAvad
             var fixable = ItemsGrid.SelectedItems.Cast<OpeningManagerItem>().Where(i => i.CanFix).ToList();
             if (fixable.Count == 0)
             {
-                SetStatusMessage("Valikus pole ühtegi parandatavat rida.", true);
+                SetStatusMessage(L.T("Valikus pole ühtegi parandatavat rida."), true);
                 return;
             }
 
@@ -360,11 +378,11 @@ namespace RedeliAvad
             var recreates = fixable.Count(i => i.IsRecreate);
 
             var lines = new List<string>();
-            if (moves > 0) lines.Add("• " + moves + " nihutatakse õigesse asukohta");
-            if (resizes > 0) lines.Add("• " + resizes + " suurus uuendatakse");
-            if (recreates > 0) lines.Add("• " + recreates + " taasluuakse (kustutatud avad)");
+            if (moves > 0) lines.Add("• " + L.F("{0} nihutatakse õigesse asukohta", moves));
+            if (resizes > 0) lines.Add("• " + L.F("{0} suurus uuendatakse", resizes));
+            if (recreates > 0) lines.Add("• " + L.F("{0} taasluuakse (kustutatud avad)", recreates));
 
-            Confirm("Paranda " + fixable.Count + " ava?", string.Join("\n", lines), "Paranda", false, () =>
+            Confirm(L.F("Paranda {0} ava?", fixable.Count), string.Join("\n", lines), L.T("Paranda"), false, () =>
             {
                 _handler.FixPayloads = fixable.Select(BuildFixPayload).ToList();
                 _handler.Request = OpeningManagerRequest.FixItems;
@@ -376,21 +394,21 @@ namespace RedeliAvad
         {
             if (item.IsRecreate)
             {
-                return "Ava on mudelist kustutatud.\n\nTaasloo ava perekonnaga \"" +
-                       item.OpeningFamilyName + " : " + item.OpeningTypeName + "\" (" +
-                       item.ExpectedWidthMm.ToString("0") + "×" + item.ExpectedHeightMm.ToString("0") +
-                       " mm) allika ja aluse ristumiskohas?";
+                return L.F("Ava on mudelist kustutatud.\n\nTaasloo ava perekonnaga \"{0} : {1}\" ({2} mm) allika ja aluse ristumiskohas?",
+                    item.OpeningFamilyName, item.OpeningTypeName,
+                    item.IsRound ? item.SizeText : item.ExpectedWidthMm.ToString("0") + "×" + item.ExpectedHeightMm.ToString("0"));
             }
 
             var parts = new List<string>();
             if (item.NeedsMove)
-                parts.Add("nihuta ava " + item.OffsetMm.ToString("0.#") + " mm, et see ühtiks allikaga");
+                parts.Add(L.F("nihuta ava {0} mm, et see ühtiks allikaga", item.OffsetMm.ToString("0.#")));
             if (item.NeedsResize)
-                parts.Add("uuenda suurus " + item.WidthMm.ToString("0") + "×" + item.HeightMm.ToString("0") +
-                          " → " + item.ExpectedWidthMm.ToString("0") + "×" + item.ExpectedHeightMm.ToString("0") + " mm");
-            if (parts.Count == 0) parts.Add("uuenda ava vastavalt allikale");
+                parts.Add(L.F("uuenda suurus {0}×{1} → {2}×{3} mm",
+                    item.WidthMm.ToString("0"), item.HeightMm.ToString("0"),
+                    item.ExpectedWidthMm.ToString("0"), item.ExpectedHeightMm.ToString("0")));
+            if (parts.Count == 0) parts.Add(L.T("uuenda ava vastavalt allikale"));
 
-            var text = string.Join(" ja ", parts);
+            var text = string.Join(L.T(" ja "), parts);
             return char.ToUpper(text[0]) + text.Substring(1) + "?";
         }
 
@@ -412,7 +430,8 @@ namespace RedeliAvad
                 TargetDepthMm = item.IsRecreate || item.NeedsResize ? item.ExpectedDepthMm : 0.0,
                 ClearanceWidthMm = item.ClearanceMm,
                 ClearanceHeightMm = item.ClearanceHeightMm,
-                ClearanceDepthMm = item.ClearanceDepthMm
+                ClearanceDepthMm = item.ClearanceDepthMm,
+                Placement = item.Placement
             };
         }
 
@@ -425,7 +444,7 @@ namespace RedeliAvad
 
             if (item.Status == OpeningStatus.MissingOpening)
             {
-                SetStatusMessage("Puuduvat ava ei saa lubatuks märkida – eemalda seos või taasloo ava.", true);
+                SetStatusMessage(L.T("Puuduvat ava ei saa lubatuks märkida – eemalda seos või taasloo ava."), true);
                 return;
             }
 
@@ -438,11 +457,11 @@ namespace RedeliAvad
             }
             host.ShowSheet(new SheetRequest
             {
-                Title = "Märgi ava lubatuks?",
-                Message = "Lubatud ava jäetakse valideerimisel vahele, kuni märge eemaldatakse.",
-                InputLabel = "Põhjus (valikuline)",
-                PrimaryText = "Märgi lubatuks",
-                SecondaryText = "Loobu",
+                Title = L.T("Märgi ava lubatuks?"),
+                Message = L.T("Lubatud ava jäetakse valideerimisel vahele, kuni märge eemaldatakse."),
+                InputLabel = L.T("Põhjus (valikuline)"),
+                PrimaryText = L.T("Märgi lubatuks"),
+                SecondaryText = L.T("Loobu"),
                 Completed = (ok, reason) =>
                 {
                     if (!ok) return;
@@ -460,7 +479,7 @@ namespace RedeliAvad
             var item = ItemFromSender(sender);
             if (item == null) return;
 
-            Confirm("Eemalda seos?", "Ava jääb mudelisse alles, kuid haldur seda enam ei jälgi.", "Eemalda seos", false,
+            Confirm(L.T("Eemalda seos?"), L.T("Ava jääb mudelisse alles, kuid haldur seda enam ei jälgi."), L.T("Eemalda seos"), false,
                 () => RaiseItemRequest(item, OpeningManagerRequest.Unlink));
         }
 
@@ -469,8 +488,112 @@ namespace RedeliAvad
             var item = ItemFromSender(sender);
             if (item == null) return;
 
-            Confirm("Kustuta ava mudelist?", "Allikas: " + item.SourceDisplayName + "\nAlus: " + item.HostDisplayName,
-                "Kustuta", true, () => RaiseItemRequest(item, OpeningManagerRequest.DeleteOpening));
+            Confirm(L.T("Kustuta ava mudelist?"), L.F("Allikas: {0}\nAlus: {1}", item.SourceDisplayName, item.HostDisplayName),
+                L.T("Kustuta"), true, () => RaiseItemRequest(item, OpeningManagerRequest.DeleteOpening));
+        }
+
+        // ----- bulk actions (selection bar) -----
+
+        private List<OpeningManagerItem> SelectedRows() =>
+            ItemsGrid.SelectedItems.Cast<OpeningManagerItem>().ToList();
+
+        private void RaiseBulk(List<OpeningManagerItem> rows, OpeningManagerRequest request)
+        {
+            if (rows.Count == 0 || _handler == null) return;
+            _handler.TargetItems = rows;
+            _handler.TargetItem = null;
+            _handler.Request = request;
+            _event.Raise();
+        }
+
+        private void BulkAllow_Click(object sender, RoutedEventArgs e)
+        {
+            var rows = SelectedRows().Where(i => i.Status != OpeningStatus.MissingOpening).ToList();
+            if (rows.Count == 0)
+            {
+                SetStatusMessage(L.T("Kustutatud avasid ei saa lubatuks märkida."), true);
+                return;
+            }
+            var host = Window.GetWindow(this) as ISheetPresenter;
+            if (host == null) { _handler.AllowReason = ""; RaiseBulk(rows, OpeningManagerRequest.MarkAllowed); return; }
+            host.ShowSheet(new SheetRequest
+            {
+                Title = L.F("Märgi {0} ava lubatuks?", rows.Count),
+                Message = L.T("Lubatud ava jäetakse valideerimisel vahele, kuni märge eemaldatakse."),
+                InputLabel = L.T("Põhjus (valikuline)"),
+                PrimaryText = L.T("Märgi lubatuks"),
+                SecondaryText = L.T("Loobu"),
+                Completed = (ok, reason) =>
+                {
+                    if (!ok) return;
+                    _handler.AllowReason = reason ?? "";
+                    RaiseBulk(rows, OpeningManagerRequest.MarkAllowed);
+                }
+            });
+        }
+
+        private void BulkUnlink_Click(object sender, RoutedEventArgs e)
+        {
+            var rows = SelectedRows();
+            if (rows.Count == 0) return;
+            Confirm(L.F("Eemalda {0} ava seos?", rows.Count), L.T("Avad jäävad mudelisse alles, kuid haldur neid enam ei jälgi."),
+                L.T("Eemalda seos"), false, () => RaiseBulk(rows, OpeningManagerRequest.Unlink));
+        }
+
+        private void BulkDelete_Click(object sender, RoutedEventArgs e)
+        {
+            var rows = SelectedRows();
+            if (rows.Count == 0) return;
+            Confirm(L.F("Kustuta {0} ava mudelist?", rows.Count), L.T("Avad kustutatakse mudelist. Seda saab Revitis tagasi võtta (Ctrl+Z)."),
+                L.T("Kustuta"), true, () => RaiseBulk(rows, OpeningManagerRequest.DeleteOpening));
+        }
+
+        // ----- missing openings on the plan -----
+
+        private List<OpeningManagerItem> MissingRows() =>
+            _items.Where(i => i.Status == OpeningStatus.MissingOpening).ToList();
+
+        private void ShowOnPlan_Click(object sender, RoutedEventArgs e)
+        {
+            if (_handler == null) return;
+            if (_planMarkersOn)
+            {
+                _planMarkersOn = false;
+                _handler.Request = OpeningManagerRequest.ClearPlanMarkers;
+                _event.Raise();
+                UpdatePlanButton();
+                return;
+            }
+            var missing = MissingRows();
+            if (missing.Count == 0) return;
+            _planMarkersOn = true;
+            _handler.MarkerItems = missing;
+            _handler.TargetItem = null;
+            _handler.Request = OpeningManagerRequest.ShowOnPlan;
+            _event.Raise();
+            UpdatePlanButton();
+        }
+
+        private void RowShowOnPlan_Click(object sender, RoutedEventArgs e)
+        {
+            var item = ItemFromSender(sender);
+            if (item == null || _handler == null) return;
+            _planMarkersOn = true;
+            _handler.MarkerItems = MissingRows();
+            _handler.TargetItem = item;
+            _handler.Request = OpeningManagerRequest.ShowOnPlan;
+            _event.Raise();
+            UpdatePlanButton();
+        }
+
+        private bool _planMarkersOn;
+
+        private void UpdatePlanButton()
+        {
+            if (PlanButton == null) return;
+            var missing = _items.Count(i => i.Status == OpeningStatus.MissingOpening);
+            PlanButton.Visibility = missing > 0 || _planMarkersOn ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
+            PlanButtonText.Text = _planMarkersOn ? L.T("Peida plaanilt") : L.F("Näita plaanil ({0})", missing);
         }
         #endregion
 
@@ -478,15 +601,22 @@ namespace RedeliAvad
         private void ItemsGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             UpdateDetails(ItemsGrid.SelectedItem as OpeningManagerItem);
-            UpdateFixSelected();
+            UpdateSelectionBar();
         }
 
-        /// <summary>Bulk fix is available (and says how many) only when the selection has fixable rows.</summary>
-        private void UpdateFixSelected()
+        /// <summary>
+        /// Bulk fix says how many rows it fixes; with two or more rows selected the bar also offers
+        /// mark allowed / remove link / delete for the whole selection.
+        /// </summary>
+        private void UpdateSelectionBar()
         {
+            if (FixSelectedButton == null) return;
+            var selected = ItemsGrid.SelectedItems.Count;
             var fixable = ItemsGrid.SelectedItems.Cast<OpeningManagerItem>().Count(i => i.CanFix);
             FixSelectedButton.IsEnabled = fixable > 0;
-            FixSelectedText.Text = fixable > 1 ? "Paranda " + fixable + " ava" : "Paranda valitud";
+            FixSelectedText.Text = fixable > 1 ? L.F("Paranda {0} ava", fixable) : L.T("Paranda valitud");
+            BulkBar.Visibility = selected > 1 ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
+            BulkCountText.Text = L.F("{0} valitud", selected);
         }
 
         private void UpdateDetails(OpeningManagerItem item)
@@ -508,18 +638,19 @@ namespace RedeliAvad
             DetailHost.Text = item.HostDisplayName +
                               (string.IsNullOrEmpty(item.HostModelName) ? "" : " · " + item.HostModelName);
             DetailOpening.Text = item.OpeningFamilyName + " : " + item.OpeningTypeName +
-                                 " · " + item.SizeText + " mm · sügavus " + item.DepthMm.ToString("0") + " mm";
+                                 " · " + item.SizeText + " mm · " + L.F("sügavus {0} mm", item.DepthMm.ToString("0"));
 
             var validated = "";
             DateTime utc;
             if (DateTime.TryParse(item.LastValidated, null, System.Globalization.DateTimeStyles.RoundtripKind, out utc))
-                validated = " · valideeritud " + utc.ToLocalTime().ToString("dd.MM.yyyy HH:mm");
-            DetailStatus.Text = item.StatusText + " · nihe " + item.OffsetText +
-                                " · varu " + item.ClearanceMm.ToString("0") + " mm" + validated;
+                validated = " · " + L.F("valideeritud {0}", utc.ToLocalTime().ToString("dd.MM.yyyy HH:mm"));
+            DetailStatus.Text = item.StatusText + " · " + L.F("nihe {0}", item.OffsetText) +
+                                " · " + L.F("varu {0} mm", item.ClearanceMm.ToString("0")) + validated;
+            DetailHelp.Text = OpeningStatusInfo.GetHelp(item.Status);
 
             var notes = item.NotesText;
             if (item.IsAllowed && !string.IsNullOrEmpty(item.AllowedBy))
-                notes = (string.IsNullOrEmpty(notes) ? "" : notes + "\n") + "Lubas: " + item.AllowedBy;
+                notes = (string.IsNullOrEmpty(notes) ? "" : notes + "\n") + L.F("Lubas: {0}", item.AllowedBy);
             var hasNotes = !string.IsNullOrEmpty(notes);
             DetailNotes.Text = notes ?? "";
             DetailNotes.Visibility = hasNotes ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
@@ -624,8 +755,8 @@ namespace RedeliAvad
             var label = new TextBlock
             {
                 Text = item.Status == OpeningStatus.MissingOpening
-                    ? "Ava puudub"
-                    : "Nihe: " + item.OffsetText,
+                    ? L.T("Ava puudub")
+                    : L.F("Nihe: {0}", item.OffsetText),
                 FontSize = 11
             };
             label.SetResourceReference(TextBlock.ForegroundProperty, "Text.Secondary");
@@ -691,7 +822,7 @@ namespace RedeliAvad
                 // Ignore our own transactions (validation writes, focus views, fixes trigger a refresh anyway).
                 var names = e.GetTransactionNames();
                 if (names != null && names.Any(n => n != null &&
-                        (n.StartsWith("Avade haldur") ||
+                        (n.StartsWith("Avade haldur") || n.StartsWith(L.T("Avade haldur")) ||
                          n == "RedeliAvad – Focus" ||
                          n == "RedeliAvad – Create Focus View")))
                     return;
@@ -744,7 +875,7 @@ namespace RedeliAvad
                     }
                     foreach (var r in dirtyRows)
                         r.IsDirty = true;
-                    SetStatusMessage("Mudel on muutunud – vajuta „Valideeri“ värskendamiseks.", false);
+                    SetStatusMessage(L.T("Mudel on muutunud – vajuta „Valideeri“ värskendamiseks."), false);
                 }));
             }
             catch (Exception ex)

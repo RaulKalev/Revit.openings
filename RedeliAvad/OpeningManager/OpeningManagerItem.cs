@@ -61,7 +61,7 @@ namespace RedeliAvad
         }
 
         public string StatusText => _isDirty
-            ? OpeningStatusInfo.GetText(_status) + " • muudetud"
+            ? OpeningStatusInfo.GetText(_status) + " • " + L.T("muudetud")
             : OpeningStatusInfo.GetText(_status);
 
         public OpeningStatusSeverity StatusSeverity => OpeningStatusInfo.GetSeverity(_status);
@@ -95,6 +95,12 @@ namespace RedeliAvad
         public double ExpectedHeightMm { get; set; }
         public double ExpectedDepthMm { get; set; }
         public bool NeedsResize { get; set; }
+
+        /// <summary>Placement spec text (<see cref="PlacementSpec"/>), carried into fixes and recreation.</summary>
+        public string Placement { get; set; } = "";
+        /// <summary>Deleted openings: where the opening last stood.</summary>
+        public XYZ LastKnownCenter { get; set; }
+        public bool IsRound => OpeningShape == "Round" || (PlacementSpec.TryParse(Placement)?.IsRound ?? false);
         public bool NeedsMove { get; set; }
 
         // ---------- derived texts ----------
@@ -111,7 +117,13 @@ namespace RedeliAvad
 
         public string OffsetText => OffsetMm > 0.05 ? OffsetMm.ToString("0.#") + " mm" : "0 mm";
 
-        public string OrientationText => IsVertical ? "Vertikaalne" : "Horisontaalne";
+        public string OrientationText => IsVertical ? L.T("Vertikaalne") : L.T("Horisontaalne");
+
+        /// <summary>Language changed: re-read the texts built in code.</summary>
+        public void RefreshTexts()
+        {
+            Raise("StatusText"); Raise("OrientationText"); Raise("SourceText");
+        }
 
         public string NotesText
         {

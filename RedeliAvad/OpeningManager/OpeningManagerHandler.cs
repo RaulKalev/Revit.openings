@@ -19,7 +19,9 @@ namespace RedeliAvad
         MarkAllowed,
         ClearAllowed,
         Unlink,
-        DeleteOpening
+        DeleteOpening,
+        ShowOnPlan,
+        ClearPlanMarkers
     }
 
     /// <summary>Everything a Fix/Recreate operation needs, captured on the UI thread.</summary>
@@ -40,6 +42,8 @@ namespace RedeliAvad
         public double ClearanceWidthMm { get; set; }
         public double ClearanceHeightMm { get; set; }
         public double ClearanceDepthMm { get; set; }
+        /// <summary>Placement spec text of the opening (keeps alignment and row position on recreation).</summary>
+        public string Placement { get; set; }
     }
 
     /// <summary>
@@ -54,6 +58,10 @@ namespace RedeliAvad
 
         /// <summary>Row the request refers to (navigation / allow / unlink / delete).</summary>
         public OpeningManagerItem TargetItem { get; set; }
+        /// <summary>Rows for bulk allow / unlink / delete; when set, wins over <see cref="TargetItem"/>.</summary>
+        public List<OpeningManagerItem> TargetItems { get; set; }
+        /// <summary>Rows to mark on the plan (missing openings).</summary>
+        public List<OpeningManagerItem> MarkerItems { get; set; }
         /// <summary>Fix payloads (one or many rows).</summary>
         public List<OpeningFixPayload> FixPayloads { get; set; }
         public string AllowReason { get; set; }
@@ -76,6 +84,11 @@ namespace RedeliAvad
             var uiDoc = UiDoc ?? app.ActiveUIDocument;
             var doc = uiDoc != null ? uiDoc.Document : null;
             if (doc == null) return;
+
+            var targets = TargetItems != null && TargetItems.Count > 0
+                ? TargetItems
+                : (TargetItem != null ? new List<OpeningManagerItem> { TargetItem } : new List<OpeningManagerItem>());
+            TargetItems = null;
 
             try
             {
@@ -100,23 +113,29 @@ namespace RedeliAvad
                         DoFix(doc, FixPayloads);
                         break;
                     case OpeningManagerRequest.MarkAllowed:
-                        DoSetAllowed(doc, TargetItem, true, AllowReason);
+                        DoSetAllowed(doc, targets, true, AllowReason);
                         break;
                     case OpeningManagerRequest.ClearAllowed:
-                        DoSetAllowed(doc, TargetItem, false, null);
+                        DoSetAllowed(doc, targets, false, null);
                         break;
                     case OpeningManagerRequest.Unlink:
-                        DoUnlink(doc, TargetItem);
+                        DoUnlink(doc, targets);
                         break;
                     case OpeningManagerRequest.DeleteOpening:
-                        DoDelete(doc, TargetItem);
+                        DoDelete(doc, targets);
+                        break;
+                    case OpeningManagerRequest.ShowOnPlan:
+                        DoShowOnPlan(uiDoc, doc, MarkerItems, TargetItem);
+                        break;
+                    case OpeningManagerRequest.ClearPlanMarkers:
+                        PlanMarkers.Clear(doc);
                         break;
                 }
             }
             catch (Exception ex)
             {
                 OpeningManagerLog.Error("OpeningManagerHandler." + request + " failed", ex);
-                Notify("Toiming ebaõnnestus: " + ex.Message, true);
+                Notify(L.T("Toiming ebaõnnestus: ") + ex.Message, true);
             }
         }
 
@@ -127,7 +146,7 @@ namespace RedeliAvad
         private void DoRefresh(Document doc)
         {
             List<OpeningManagerItem> items;
-            using (var t = new Transaction(doc, "Avade haldur – valideerimine"))
+            using (var t = new Transaction(doc, L.T("Avade haldur – valideerimine")))
             {
                 t.Start();
                 items = OpeningValidationService.ValidateAll(doc);
@@ -168,7 +187,7 @@ namespace RedeliAvad
                 var c = item.ExpectedCenter ?? item.CurrentCenter;
                 if (c == null)
                 {
-                    Notify("Asukohta ei õnnestunud määrata – element ja salvestatud keskpunkt puuduvad.", true);
+                    Notify(L.T("Asukohta ei õnnestunud määrata – element ja salvestatud keskpunkt puuduvad."), true);
                     return;
                 }
                 var half = OpeningGeometry.MmToFeet(500);
@@ -182,7 +201,7 @@ namespace RedeliAvad
             var view = EnsureFocus3DView(doc);
             if (view == null) return;
 
-            using (var t = new Transaction(doc, "Avade haldur – fookus"))
+            using (var t = new Transaction(doc, L.T("Avade haldur – fookus")))
             {
                 t.Start();
                 var padded = new BoundingBoxXYZ
@@ -226,7 +245,7 @@ namespace RedeliAvad
             }
 
             if (opening == null && item.Status == OpeningStatus.MissingOpening)
-                Notify("Ava on kustutatud – näitan viimast teadaolevat asukohta.", false);
+                Notify(L.T("Ava on kustutatud – näitan viimast teadaolevat asukohta."), false);
         }
 
         private void DoSelectOpening(UIDocument uiDoc, Document doc, OpeningManagerItem item)
@@ -235,7 +254,7 @@ namespace RedeliAvad
             var opening = string.IsNullOrEmpty(item.OpeningUniqueId) ? null : doc.GetElement(item.OpeningUniqueId);
             if (opening == null)
             {
-                Notify("Ava elementi ei leitud (kustutatud?).", true);
+                Notify(L.T("Ava elementi ei leitud (kustutatud?)."), true);
                 return;
             }
             try
@@ -254,7 +273,7 @@ namespace RedeliAvad
             var source = OpeningValidationService.ResolveElement(doc, item.SourceUniqueId, item.SourceLinkUniqueId, out st, out err);
             if (source == null)
             {
-                Notify("Allika elementi ei leitud: " + err, true);
+                Notify(L.T("Allika elementi ei leitud: ") + err, true);
                 return;
             }
 
@@ -273,12 +292,12 @@ namespace RedeliAvad
                 var box = OpeningGeometry.GetElementBox(source, st);
                 if (box == null)
                 {
-                    Notify("Lingitud allika asukohta ei õnnestunud arvutada.", true);
+                    Notify(L.T("Lingitud allika asukohta ei õnnestunud arvutada."), true);
                     return;
                 }
                 var view = EnsureFocus3DView(doc);
                 if (view == null) return;
-                using (var t = new Transaction(doc, "Avade haldur – fookus"))
+                using (var t = new Transaction(doc, L.T("Avade haldur – fookus")))
                 {
                     t.Start();
                     view.IsSectionBoxActive = true;
@@ -296,7 +315,7 @@ namespace RedeliAvad
                     if (uiView != null) uiView.ZoomAndCenterRectangle(box.Min, box.Max);
                 }
                 catch { }
-                Notify("Allikas asub lingitud mudelis – valik pole võimalik, näitan asukohta.", false);
+                Notify(L.T("Allikas asub lingitud mudelis – valik pole võimalik, näitan asukohta."), false);
             }
         }
 
@@ -310,7 +329,7 @@ namespace RedeliAvad
 
             int fixedCount = 0, recreated = 0, failed = 0;
 
-            using (var t = new Transaction(doc, "Avade haldur – paranda avad"))
+            using (var t = new Transaction(doc, L.T("Avade haldur – paranda avad")))
             {
                 t.Start();
 
@@ -341,9 +360,9 @@ namespace RedeliAvad
                 t.Commit();
             }
 
-            var msg = "Parandatud: " + fixedCount +
-                      (recreated > 0 ? ", taasloodud: " + recreated : "") +
-                      (failed > 0 ? ", ebaõnnestus: " + failed : "") + ".";
+            var msg = L.F("Parandatud: {0}", fixedCount) +
+                      (recreated > 0 ? L.F(", taasloodud: {0}", recreated) : "") +
+                      (failed > 0 ? L.F(", ebaõnnestus: {0}", failed) : "") + ".";
             OpeningManagerLog.Info(msg);
             Notify(msg, failed > 0);
 
@@ -411,7 +430,7 @@ namespace RedeliAvad
 
             if (symbol == null)
             {
-                Notify("Perekonda \"" + p.FamilyName + " : " + p.TypeName + "\" ei leitud – ava ei saa taasluua.", true);
+                Notify(L.F("Perekonda \"{0} : {1}\" ei leitud – ava ei saa taasluua.", p.FamilyName, p.TypeName), true);
                 return false;
             }
 
@@ -420,7 +439,7 @@ namespace RedeliAvad
             var host = OpeningValidationService.ResolveElement(doc, p.HostUniqueId, p.HostLinkUniqueId, out ht, out e2);
             if (source == null || host == null)
             {
-                Notify("Ava taasloomiseks on vaja nii allikat kui alust (" + (source == null ? e1 : e2) + ").", true);
+                Notify(L.F("Ava taasloomiseks on vaja nii allikat kui alust ({0}).", source == null ? e1 : e2), true);
                 return false;
             }
 
@@ -442,11 +461,20 @@ namespace RedeliAvad
                 try { ElementTransformUtils.RotateElement(doc, fi.Id, axis, angle); } catch { }
             }
 
+            var spec = PlacementSpec.TryParse(p.Placement);
             var wFt = OpeningGeometry.MmToFeet(p.TargetWidthMm > 0.1 ? p.TargetWidthMm : 100);
             var hFt = OpeningGeometry.MmToFeet(p.TargetHeightMm > 0.1 ? p.TargetHeightMm : 100);
             var dFt = OpeningGeometry.MmToFeet(p.TargetDepthMm > 0.1 ? p.TargetDepthMm : 100);
-            OpeningGeometry.SetDoubleParam(fi, "Width", wFt);
-            OpeningGeometry.SetDoubleParam(fi, "Height", hFt);
+            if (spec != null && spec.IsRound)
+            {
+                // Round openings take their size from the type (Diameeter).
+                wFt = hFt = OpeningGeometry.MmToFeet(spec.DiameterMm);
+            }
+            else
+            {
+                OpeningGeometry.SetDoubleParam(fi, "Width", wFt);
+                OpeningGeometry.SetDoubleParam(fi, "Height", hFt);
+            }
             OpeningGeometry.SetDoubleParam(fi, "Depth", dFt);
 
             // Old index entry out, fresh record + entry in.
@@ -456,7 +484,8 @@ namespace RedeliAvad
                 wFt, hFt, dFt,
                 OpeningGeometry.MmToFeet(p.ClearanceWidthMm),
                 OpeningGeometry.MmToFeet(p.ClearanceHeightMm),
-                OpeningGeometry.MmToFeet(p.ClearanceDepthMm));
+                OpeningGeometry.MmToFeet(p.ClearanceDepthMm),
+                spec);
 
             if (!TempMemory.CreatedIds.Contains(fi.Id))
                 TempMemory.CreatedIds.Add(fi.Id);
@@ -467,70 +496,153 @@ namespace RedeliAvad
         // Allowed exception / unlink / delete
         // ------------------------------------------------------------------
 
-        private void DoSetAllowed(Document doc, OpeningManagerItem item, bool allowed, string reason)
+        private void DoSetAllowed(Document doc, List<OpeningManagerItem> items, bool allowed, string reason)
         {
-            if (item == null) return;
-            var opening = string.IsNullOrEmpty(item.OpeningUniqueId) ? null : doc.GetElement(item.OpeningUniqueId);
-            if (opening == null)
-            {
-                Notify("Puuduvat ava ei saa lubatuks märkida – eemalda seos või taasloo ava.", true);
-                return;
-            }
+            if (items == null || items.Count == 0) return;
+            int changed = 0, skipped = 0;
 
-            var rec = OpeningLinkStorage.TryReadLink(opening);
-            if (rec == null)
-            {
-                Notify("Seose andmeid ei õnnestunud lugeda.", true);
-                return;
-            }
-
-            using (var t = new Transaction(doc, allowed ? "Avade haldur – märgi lubatuks" : "Avade haldur – eemalda lubatud märge"))
+            using (var t = new Transaction(doc, allowed ? L.T("Avade haldur – märgi lubatuks") : L.T("Avade haldur – eemalda lubatud märge")))
             {
                 t.Start();
-                rec.IsAllowedException = allowed;
-                rec.AllowedBy = allowed ? Environment.UserName : "";
-                rec.AllowedUtc = allowed ? DateTime.UtcNow.ToString("o") : "";
-                rec.AllowedReason = allowed ? (reason ?? "") : "";
-                OpeningLinkStorage.SaveLink(opening, rec);
-                t.Commit();
-            }
-
-            OpeningManagerLog.Info((allowed ? "Allowed" : "Cleared allowed") + " for opening " + item.OpeningUniqueId);
-            DoRefresh(doc);
-        }
-
-        private void DoUnlink(Document doc, OpeningManagerItem item)
-        {
-            if (item == null) return;
-            using (var t = new Transaction(doc, "Avade haldur – eemalda seos"))
-            {
-                t.Start();
-                var opening = string.IsNullOrEmpty(item.OpeningUniqueId) ? null : doc.GetElement(item.OpeningUniqueId);
-                if (opening != null) OpeningLinkStorage.RemoveLink(opening);
-                OpeningLinkStorage.RemoveIndexEntry(doc, item.OpeningUniqueId);
-                t.Commit();
-            }
-            OpeningManagerLog.Info("Unlinked opening " + item.OpeningUniqueId);
-            DoRefresh(doc);
-        }
-
-        private void DoDelete(Document doc, OpeningManagerItem item)
-        {
-            if (item == null) return;
-            using (var t = new Transaction(doc, "Avade haldur – kustuta ava"))
-            {
-                t.Start();
-                var opening = string.IsNullOrEmpty(item.OpeningUniqueId) ? null : doc.GetElement(item.OpeningUniqueId);
-                if (opening != null)
+                foreach (var item in items)
                 {
-                    TempMemory.CreatedIds.Remove(opening.Id);
-                    doc.Delete(opening.Id);
+                    var opening = string.IsNullOrEmpty(item.OpeningUniqueId) ? null : doc.GetElement(item.OpeningUniqueId);
+                    var rec = opening != null ? OpeningLinkStorage.TryReadLink(opening) : null;
+                    if (rec == null) { skipped++; continue; }
+
+                    rec.IsAllowedException = allowed;
+                    rec.AllowedBy = allowed ? Environment.UserName : "";
+                    rec.AllowedUtc = allowed ? DateTime.UtcNow.ToString("o") : "";
+                    rec.AllowedReason = allowed ? (reason ?? "") : "";
+                    OpeningLinkStorage.SaveLink(opening, rec);
+                    changed++;
                 }
-                OpeningLinkStorage.RemoveIndexEntry(doc, item.OpeningUniqueId);
                 t.Commit();
             }
-            OpeningManagerLog.Info("Deleted opening " + item.OpeningUniqueId);
+
+            OpeningManagerLog.Info((allowed ? "Allowed " : "Cleared allowed for ") + changed + " opening(s)");
+            if (skipped > 0)
+                Notify(L.F("{0} rida jäeti vahele – kustutatud ava ei saa lubatuks märkida.", skipped), true);
             DoRefresh(doc);
+        }
+
+        private void DoUnlink(Document doc, List<OpeningManagerItem> items)
+        {
+            if (items == null || items.Count == 0) return;
+            using (var t = new Transaction(doc, L.T("Avade haldur – eemalda seos")))
+            {
+                t.Start();
+                foreach (var item in items)
+                {
+                    var opening = string.IsNullOrEmpty(item.OpeningUniqueId) ? null : doc.GetElement(item.OpeningUniqueId);
+                    if (opening != null) OpeningLinkStorage.RemoveLink(opening);
+                    OpeningLinkStorage.RemoveIndexEntry(doc, item.OpeningUniqueId);
+                }
+                t.Commit();
+            }
+            OpeningManagerLog.Info("Unlinked " + items.Count + " opening(s)");
+            DoRefresh(doc);
+        }
+
+        private void DoDelete(Document doc, List<OpeningManagerItem> items)
+        {
+            if (items == null || items.Count == 0) return;
+            using (var t = new Transaction(doc, L.T("Avade haldur – kustuta avad")))
+            {
+                t.Start();
+                foreach (var item in items)
+                {
+                    var opening = string.IsNullOrEmpty(item.OpeningUniqueId) ? null : doc.GetElement(item.OpeningUniqueId);
+                    if (opening != null)
+                    {
+                        TempMemory.CreatedIds.Remove(opening.Id);
+                        doc.Delete(opening.Id);
+                    }
+                    OpeningLinkStorage.RemoveIndexEntry(doc, item.OpeningUniqueId);
+                }
+                t.Commit();
+            }
+            OpeningManagerLog.Info("Deleted " + items.Count + " opening(s)");
+            DoRefresh(doc);
+        }
+
+        // ------------------------------------------------------------------
+        // Missing openings on the plan
+        // ------------------------------------------------------------------
+
+        /// <summary>
+        /// Puts a red marker on a floor plan at every missing opening. With a focus row, opens a plan of that
+        /// opening's level and zooms to it; otherwise marks the active plan (or opens one for the first row).
+        /// </summary>
+        private void DoShowOnPlan(UIDocument uiDoc, Document doc, List<OpeningManagerItem> items, OpeningManagerItem focus)
+        {
+            var spots = (items ?? new List<OpeningManagerItem>())
+                .Select(MarkerPoint)
+                .Where(p => p != null)
+                .ToList();
+            var focusPoint = focus != null ? MarkerPoint(focus) : null;
+            if (focusPoint != null && !spots.Any(p => p.IsAlmostEqualTo(focusPoint))) spots.Add(focusPoint);
+
+            if (spots.Count == 0)
+            {
+                Notify(L.T("Puuduvaid avasid pole – plaanile pole midagi märkida."), false);
+                return;
+            }
+
+            var anchor = focusPoint ?? spots[0];
+            var plan = uiDoc.ActiveView as ViewPlan;
+            if (focusPoint != null || plan == null || plan.ViewType != ViewType.FloorPlan)
+                plan = FindPlanFor(doc, anchor.Z) ?? plan;
+            if (plan == null)
+            {
+                Notify(L.T("Korruse plaanivaadet ei leitud."), true);
+                return;
+            }
+
+            if (uiDoc.ActiveView == null || uiDoc.ActiveView.Id != plan.Id)
+                uiDoc.ActiveView = plan;
+
+            var shown = PlanMarkers.Show(doc, plan, spots);
+
+            if (focusPoint != null)
+            {
+                try
+                {
+                    var uiView = uiDoc.GetOpenUIViews().FirstOrDefault(v => v.ViewId == plan.Id);
+                    var r = OpeningGeometry.MmToFeet(2500);
+                    if (uiView != null)
+                        uiView.ZoomAndCenterRectangle(new XYZ(focusPoint.X - r, focusPoint.Y - r, focusPoint.Z),
+                                                      new XYZ(focusPoint.X + r, focusPoint.Y + r, focusPoint.Z));
+                }
+                catch { }
+            }
+
+            Notify(shown > 0
+                ? L.F("Plaanile „{0}“ märgiti {1} puuduvat ava.", plan.Name, shown)
+                : L.T("Markereid ei õnnestunud kuvada."), shown == 0);
+        }
+
+        private static XYZ MarkerPoint(OpeningManagerItem item) =>
+            item?.LastKnownCenter ?? item?.ExpectedCenter ?? item?.CurrentCenter;
+
+        /// <summary>A floor plan of the level at or just below the given elevation.</summary>
+        private static ViewPlan FindPlanFor(Document doc, double z)
+        {
+            var plans = new FilteredElementCollector(doc)
+                .OfClass(typeof(ViewPlan))
+                .Cast<ViewPlan>()
+                .Where(v => !v.IsTemplate && v.ViewType == ViewType.FloorPlan && v.GenLevel != null)
+                .ToList();
+            if (plans.Count == 0) return null;
+
+            var below = plans.Where(v => v.GenLevel.Elevation <= z + 1e-6).ToList();
+            var pool = below.Count > 0 ? below : plans;
+            var bestElevation = below.Count > 0
+                ? pool.Max(v => v.GenLevel.Elevation)
+                : pool.Min(v => v.GenLevel.Elevation);
+            return pool.Where(v => Math.Abs(v.GenLevel.Elevation - bestElevation) < 1e-6)
+                       .OrderBy(v => v.Name, StringComparer.CurrentCultureIgnoreCase)
+                       .FirstOrDefault();
         }
 
         // ------------------------------------------------------------------
@@ -559,7 +671,7 @@ namespace RedeliAvad
                     if (vft == null)
                     {
                         t.RollBack();
-                        Notify("3D-vaate tüüpi ei leitud.", true);
+                        Notify(L.T("3D-vaate tüüpi ei leitud."), true);
                         return null;
                     }
 

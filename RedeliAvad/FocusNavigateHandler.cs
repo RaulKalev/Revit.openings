@@ -37,7 +37,7 @@ namespace RedeliAvad
                 var count = TempMemory.CreatedIds.Count;
                 if (count == 0)
                 {
-                    Notify("Selle seansi jooksul pole avasid loodud – loo kõigepealt avad.", false);
+                    Notify(L.T("Selle seansi jooksul pole avasid loodud – loo kõigepealt avad."), false);
                     return;
                 }
 
@@ -50,7 +50,7 @@ namespace RedeliAvad
             var el = doc.GetElement(targetId);
             if (el == null)
             {
-                Notify("Ava elementi ei leitud.", true);
+                Notify(L.T("Ava elementi ei leitud."), true);
                 return;
             }
 
@@ -66,7 +66,7 @@ namespace RedeliAvad
                 if (bb == null)
                 {
                     t.RollBack();
-                    Notify("Ava elemendil puudub ruumiline ulatus.", true);
+                    Notify(L.T("Ava elemendil puudub ruumiline ulatus."), true);
                     return;
                 }
 

@@ -5,9 +5,9 @@
     xmlns:local="clr-namespace:RedeliAvad"
     xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
     x:Name="Root"
-    Title="Avade loomine"
-    Width="380"
-    Height="720"
+    Title="{local:Tr 'Avade loomine'}"
+    Width="400"
+    Height="780"
     MinWidth="360"
     MinHeight="560"
     Background="{DynamicResource Window.Background}"
@@ -61,6 +61,44 @@
                 <Setter Property="VerticalAlignment" Value="Center" />
                 <Setter Property="TextWrapping" Value="NoWrap" />
             </Style>
+            <!--  Shape tile: a large picture + label, chosen like a radio button  -->
+            <Style x:Key="ShapeTile" TargetType="{x:Type RadioButton}">
+                <Setter Property="Foreground" Value="{DynamicResource Text.Secondary}" />
+                <Setter Property="Cursor" Value="Hand" />
+                <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="{x:Type RadioButton}">
+                            <Border
+                                x:Name="Bd"
+                                Height="92"
+                                Padding="8"
+                                Background="{DynamicResource Surface.Inset}"
+                                BorderBrush="{DynamicResource Surface.Stroke}"
+                                BorderThickness="1"
+                                CornerRadius="10">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Input.StrokeHover}" />
+                                    <Setter Property="Foreground" Value="{DynamicResource Text.Primary}" />
+                                </Trigger>
+                                <Trigger Property="IsChecked" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Accent.Subtle}" />
+                                    <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Accent}" />
+                                    <Setter TargetName="Bd" Property="BorderThickness" Value="2" />
+                                    <Setter Property="Foreground" Value="{DynamicResource Accent.Text}" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <!--  One-line help under a section  -->
+            <Style x:Key="SectionHelp" BasedOn="{StaticResource Type.Caption}" TargetType="{x:Type TextBlock}">
+                <Setter Property="Margin" Value="4,6,4,0" />
+            </Style>
         </ResourceDictionary>
     </Window.Resources>
 
@@ -82,25 +120,37 @@
                 DockPanel.Dock="Right"
                 Orientation="Horizontal">
                 <Button
-                    x:Name="ThemeButton"
-                    Margin="0,10,4,0"
+                    Margin="0,10,2,0"
                     VerticalAlignment="Top"
-                    AutomationProperties.Name="Switch between dark and light appearance"
-                    Click="ToggleTheme_Click"
+                    AutomationProperties.Name="How it works"
+                    Click="Help_Click"
                     Style="{StaticResource Button.Icon}"
-                    ToolTip="Vaheta tume / hele välimus"
+                    ToolTip="{local:Tr 'Kuidas see töötab?'}"
                     WindowChrome.IsHitTestVisibleInChrome="True">
                     <materialDesign:PackIcon
-                        x:Name="ThemeIcon"
                         Width="16"
                         Height="16"
-                        Kind="WeatherNight" />
+                        Kind="HelpCircleOutline" />
+                </Button>
+                <Button
+                    x:Name="SettingsButton"
+                    Margin="0,10,4,0"
+                    VerticalAlignment="Top"
+                    AutomationProperties.Name="Settings"
+                    Click="Settings_Click"
+                    Style="{StaticResource Button.Icon}"
+                    ToolTip="{local:Tr 'Seaded: välimus, keel, duplikaadid, oma perekond'}"
+                    WindowChrome.IsHitTestVisibleInChrome="True">
+                    <materialDesign:PackIcon
+                        Width="16"
+                        Height="16"
+                        Kind="CogOutline" />
                 </Button>
                 <Button
                     AutomationProperties.Name="Minimize"
                     Click="Minimize_Click"
                     Style="{StaticResource CaptionButton}"
-                    ToolTip="Minimeeri">
+                    ToolTip="{local:Tr 'Minimeeri'}">
                     <materialDesign:PackIcon
                         Width="14"
                         Height="14"
@@ -110,7 +160,7 @@
                     AutomationProperties.Name="Close"
                     Click="Close_Click"
                     Style="{StaticResource CaptionCloseButton}"
-                    ToolTip="Sulge">
+                    ToolTip="{local:Tr 'Sulge'}">
                     <materialDesign:PackIcon
                         Width="14"
                         Height="14"
@@ -118,31 +168,15 @@
                 </Button>
             </StackPanel>
 
-            <!--  App identity  -->
-            <StackPanel Margin="16,0,8,0" Orientation="Horizontal">
-                <Border
-                    Width="26"
-                    Height="26"
-                    VerticalAlignment="Center"
-                    Background="{DynamicResource Accent}"
-                    CornerRadius="7">
-                    <materialDesign:PackIcon
-                        Width="16"
-                        Height="16"
-                        HorizontalAlignment="Center"
-                        VerticalAlignment="Center"
-                        Foreground="{DynamicResource Text.OnAccent}"
-                        Kind="VectorIntersection" />
-                </Border>
-                <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
-                    <TextBlock FontWeight="SemiBold" Text="Avade loomine" />
-                    <TextBlock
-                        x:Name="DocumentTitleText"
-                        MaxWidth="200"
-                        FontSize="{StaticResource FontSize.Caption}"
-                        Foreground="{DynamicResource Text.Tertiary}"
-                        TextTrimming="CharacterEllipsis" />
-                </StackPanel>
+            <!--  Title + project name (no app icon)  -->
+            <StackPanel Margin="16,0,8,0" VerticalAlignment="Center">
+                <TextBlock FontWeight="SemiBold" Text="{local:Tr 'Avade loomine'}" />
+                <TextBlock
+                    x:Name="DocumentTitleText"
+                    MaxWidth="220"
+                    FontSize="{StaticResource FontSize.Caption}"
+                    Foreground="{DynamicResource Text.Tertiary}"
+                    TextTrimming="CharacterEllipsis" />
             </StackPanel>
         </DockPanel>
         <Border
@@ -187,20 +221,20 @@
                             <Button
                                 Click="Run_Selected_Click"
                                 Style="{StaticResource Button.Secondary}"
-                                ToolTip="Loo avad ainult Revitis valitud kaablirennidele ja -ühendustele">
+                                ToolTip="{local:Tr 'Vali Revitis kaablirennid, seejärel vajuta siia: avad luuakse ainult nendele'}">
                                 <StackPanel Orientation="Horizontal">
                                     <materialDesign:PackIcon Kind="SelectionDrag" Style="{StaticResource ButtonIconLabel}" />
-                                    <TextBlock Text="Loo valitud" />
+                                    <TextBlock Text="{local:Tr 'Loo valitud'}" />
                                 </StackPanel>
                             </Button>
                             <Button
                                 Grid.Column="2"
                                 Click="Run_Click"
                                 Style="{StaticResource Button.Primary}"
-                                ToolTip="Leia kõik kaablirennide ja seinte/talade ristumised ning loo neisse avad">
+                                ToolTip="{local:Tr 'Leia kõik kohad, kus kaablirennid läbivad seinu või talasid, ja loo neisse avad'}">
                                 <StackPanel Orientation="Horizontal">
                                     <materialDesign:PackIcon Kind="VectorIntersection" Style="{StaticResource ButtonIconLabel}" />
-                                    <TextBlock Text="Loo kõik avad" />
+                                    <TextBlock Text="{local:Tr 'Loo kõik avad'}" />
                                 </StackPanel>
                             </Button>
                         </Grid>
@@ -211,86 +245,298 @@
                     Focusable="False"
                     HorizontalScrollBarVisibility="Disabled"
                     VerticalScrollBarVisibility="Auto">
-                    <StackPanel Margin="16,0,16,16">
+                    <StackPanel Margin="16,12,16,16">
 
-                        <!--  Model  -->
-                        <TextBlock Style="{StaticResource SectionCaption}" Text="Mudel" />
-                        <Border Style="{StaticResource Card}">
-                            <StackPanel>
-                                <DockPanel>
-                                    <TextBlock Style="{StaticResource FormLabel}" Text="Seinad" />
-                                    <ComboBox
-                                        x:Name="LinkCombo"
-                                        AutomationProperties.Name="Linked model containing walls"
-                                        DisplayMemberPath="Name"
-                                        Style="{StaticResource Input.Combo}"
-                                        ToolTip="Lingitud mudel, mille seinte ja talade ristumistesse avad luuakse" />
-                                </DockPanel>
-                                <Border Style="{StaticResource RowSeparator}" />
-                                <DockPanel>
-                                    <TextBlock Style="{StaticResource FormLabel}" Text="Ava perekond" />
-                                    <ComboBox
-                                        x:Name="FamilyCombo"
-                                        AutomationProperties.Name="Opening family type"
-                                        Style="{StaticResource Input.Combo}"
-                                        ToolTip="Perekonna tüüp, millega avad luuakse">
-                                        <ComboBox.ItemTemplate>
-                                            <DataTemplate>
-                                                <TextBlock TextTrimming="CharacterEllipsis">
-                                                    <Run Text="{Binding Name, Mode=OneWay}" />
-                                                    <Run Foreground="{DynamicResource Text.Tertiary}" Text="{Binding Family.Name, Mode=OneWay, StringFormat=' · {0}'}" />
-                                                </TextBlock>
-                                            </DataTemplate>
-                                        </ComboBox.ItemTemplate>
-                                    </ComboBox>
-                                </DockPanel>
-                            </StackPanel>
-                        </Border>
-
-                        <!--  Placement options  -->
-                        <TextBlock Style="{StaticResource SectionCaption}" Text="Paigutus" />
-                        <Border Style="{StaticResource Card}">
-                            <StackPanel>
-                                <CheckBox
-                                    x:Name="OnlyOncePerLocation"
-                                    Content="Väldi duplikaate samas kohas"
-                                    IsChecked="True"
-                                    Style="{StaticResource Input.Check}" />
-                                <TextBlock
-                                    Margin="24,2,0,0"
-                                    Style="{StaticResource Type.Caption}"
-                                    Text="Olemasolevaga samasse kohta uut ava ei looda." />
-                                <Border Style="{StaticResource RowSeparator}" />
-                                <DockPanel>
-                                    <TextBlock Style="{StaticResource FormLabel}" Text="Tolerants" />
+                        <!--  Opening Manager: the first thing on the page, with a live count of rows that need attention  -->
+                        <Button
+                            x:Name="ManagerToggleButton"
+                            Height="Auto"
+                            Padding="14,12"
+                            HorizontalContentAlignment="Stretch"
+                            AutomationProperties.Name="Opening manager"
+                            Click="OpenManager_Click"
+                            Style="{StaticResource Button.Secondary}"
+                            ToolTip="{local:Tr 'Kontrolli ja paranda loodud avasid: kas need on veel õiges kohas, kustutatud või liiga väikesed'}">
+                            <DockPanel>
+                                <materialDesign:PackIcon
+                                    x:Name="ManagerChevron"
+                                    Width="18"
+                                    Height="18"
+                                    VerticalAlignment="Center"
+                                    DockPanel.Dock="Right"
+                                    Foreground="{DynamicResource Text.Tertiary}"
+                                    Kind="ChevronRight" />
+                                <Border
+                                    x:Name="ManagerBadge"
+                                    Margin="8,0,8,0"
+                                    DockPanel.Dock="Right"
+                                    Style="{StaticResource Badge.Warning}"
+                                    Visibility="Collapsed">
+                                    <TextBlock x:Name="ManagerBadgeText" />
+                                </Border>
+                                <Border
+                                    Width="34"
+                                    Height="34"
+                                    Margin="0,0,12,0"
+                                    VerticalAlignment="Center"
+                                    Background="{DynamicResource Accent.Subtle}"
+                                    CornerRadius="9">
+                                    <materialDesign:PackIcon
+                                        Width="18"
+                                        Height="18"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center"
+                                        Foreground="{DynamicResource Accent.Text}"
+                                        Kind="TableEye" />
+                                </Border>
+                                <StackPanel VerticalAlignment="Center">
                                     <TextBlock
+                                        x:Name="ManagerToggleText"
+                                        FontWeight="SemiBold"
+                                        Text="{local:Tr 'Avade haldur'}" />
+                                    <TextBlock
+                                        Margin="0,2,0,0"
+                                        Style="{StaticResource Type.Caption}"
+                                        Text="{local:Tr 'Kontrolli ja paranda loodud avasid'}" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Button>
+
+                        <!--  1. Model  -->
+                        <TextBlock Style="{StaticResource SectionCaption}" Text="{local:Tr '1. Mudel'}" />
+                        <Border Style="{StaticResource Card}">
+                            <DockPanel>
+                                <TextBlock Style="{StaticResource FormLabel}" Text="{local:Tr 'Seinad ja talad'}" />
+                                <ComboBox
+                                    x:Name="LinkCombo"
+                                    AutomationProperties.Name="Linked model containing walls"
+                                    DisplayMemberPath="Name"
+                                    Style="{StaticResource Input.Combo}"
+                                    ToolTip="{local:Tr 'Lingitud mudel, mille seinte ja talade ristumistesse avad luuakse'}" />
+                            </DockPanel>
+                        </Border>
+                        <TextBlock Style="{StaticResource SectionHelp}" Text="{local:Tr 'Vali arhitektuuri või konstruktsiooni link. Avad tehakse sinna, kus selle faili kaablirennid läbivad selle mudeli seinu või talasid.'}" />
+
+                        <!--  2. Shape  -->
+                        <TextBlock Style="{StaticResource SectionCaption}" Text="{local:Tr '2. Ava kuju'}" />
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <Grid x:Name="ShapeTiles">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="10" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <RadioButton
+                                        x:Name="ShapeRectTile"
+                                        AutomationProperties.Name="Rectangular opening"
+                                        Checked="Shape_Checked"
+                                        GroupName="OpeningShape"
+                                        IsChecked="True"
+                                        Style="{StaticResource ShapeTile}"
+                                        ToolTip="{local:Tr 'Üks ristkülikukujuline ava ümber kogu redeli'}">
+                                        <StackPanel>
+                                            <Rectangle
+                                                Width="46"
+                                                Height="26"
+                                                HorizontalAlignment="Center"
+                                                Fill="{DynamicResource Accent.Subtle}"
+                                                RadiusX="2"
+                                                RadiusY="2"
+                                                Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"
+                                                StrokeThickness="2" />
+                                            <TextBlock
+                                                Margin="0,10,0,0"
+                                                HorizontalAlignment="Center"
+                                                FontWeight="SemiBold"
+                                                Text="{local:Tr 'Ristkülik'}" />
+                                        </StackPanel>
+                                    </RadioButton>
+                                    <RadioButton
+                                        x:Name="ShapeRoundTile"
+                                        Grid.Column="2"
+                                        AutomationProperties.Name="Round openings"
+                                        Checked="Shape_Checked"
+                                        GroupName="OpeningShape"
+                                        Style="{StaticResource ShapeTile}"
+                                        ToolTip="{local:Tr 'Ümarad avad (torud) redeli laiuses, valitud arvuga'}">
+                                        <StackPanel>
+                                            <StackPanel
+                                                Height="26"
+                                                HorizontalAlignment="Center"
+                                                Orientation="Horizontal">
+                                                <Ellipse
+                                                    Width="22"
+                                                    Height="22"
+                                                    Margin="2,0"
+                                                    VerticalAlignment="Center"
+                                                    Fill="{DynamicResource Accent.Subtle}"
+                                                    Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"
+                                                    StrokeThickness="2" />
+                                                <Ellipse
+                                                    Width="22"
+                                                    Height="22"
+                                                    Margin="2,0"
+                                                    VerticalAlignment="Center"
+                                                    Fill="{DynamicResource Accent.Subtle}"
+                                                    Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"
+                                                    StrokeThickness="2" />
+                                            </StackPanel>
+                                            <TextBlock
+                                                Margin="0,10,0,0"
+                                                HorizontalAlignment="Center"
+                                                FontWeight="SemiBold"
+                                                Text="{local:Tr 'Ümar'}" />
+                                        </StackPanel>
+                                    </RadioButton>
+                                </Grid>
+
+                                <!--  Custom family from Settings replaces the tiles  -->
+                                <DockPanel x:Name="CustomFamilyNote" Visibility="Collapsed">
+                                    <Button
+                                        Click="Settings_Click"
                                         DockPanel.Dock="Right"
-                                        Style="{StaticResource Unit}"
-                                        Text="mm" />
-                                    <TextBox
-                                        x:Name="TolMmBox"
-                                        HorizontalAlignment="Right"
-                                        AutomationProperties.Name="Proximity tolerance in millimetres"
-                                        Style="{StaticResource Input.Mm}"
-                                        Text="10"
-                                        ToolTip="Läheduse tolerants: selle kauguse sees loetakse avad samaks kohaks" />
+                                        Style="{StaticResource Button.Plain}"
+                                        Content="{local:Tr 'Muuda'}" />
+                                    <materialDesign:PackIcon
+                                        Width="16"
+                                        Height="16"
+                                        Margin="0,0,8,0"
+                                        VerticalAlignment="Center"
+                                        Kind="Shape" />
+                                    <TextBlock
+                                        x:Name="CustomFamilyText"
+                                        VerticalAlignment="Center"
+                                        TextTrimming="CharacterEllipsis" />
                                 </DockPanel>
+
+                                <!--  Round options  -->
+                                <StackPanel x:Name="RoundOptions" Visibility="Collapsed">
+                                    <Border Style="{StaticResource RowSeparator}" />
+                                    <DockPanel>
+                                        <TextBlock Style="{StaticResource FormLabel}" Text="{local:Tr 'Läbimõõt'}" />
+                                        <TextBlock
+                                            DockPanel.Dock="Right"
+                                            Style="{StaticResource Unit}"
+                                            Text="mm" />
+                                        <TextBox
+                                            x:Name="DiameterBox"
+                                            HorizontalAlignment="Right"
+                                            AutomationProperties.Name="Diameter in millimetres"
+                                            Style="{StaticResource Input.Mm}"
+                                            Text="110"
+                                            ToolTip="{local:Tr 'Ümara ava läbimõõt'}" />
+                                    </DockPanel>
+                                    <Border Style="{StaticResource RowSeparator}" />
+                                    <DockPanel>
+                                        <TextBlock Style="{StaticResource FormLabel}" Text="{local:Tr 'Avasid redeli kohta'}" />
+                                        <StackPanel
+                                            HorizontalAlignment="Right"
+                                            DockPanel.Dock="Right"
+                                            Orientation="Horizontal">
+                                            <Button
+                                                AutomationProperties.Name="Fewer"
+                                                Click="CountMinus_Click"
+                                                Style="{StaticResource Button.Icon}"
+                                                ToolTip="{local:Tr 'Vähem'}">
+                                                <materialDesign:PackIcon
+                                                    Width="14"
+                                                    Height="14"
+                                                    Kind="Minus" />
+                                            </Button>
+                                            <TextBlock
+                                                x:Name="CountText"
+                                                MinWidth="28"
+                                                VerticalAlignment="Center"
+                                                FontWeight="SemiBold"
+                                                Text="1"
+                                                TextAlignment="Center" />
+                                            <Button
+                                                AutomationProperties.Name="More"
+                                                Click="CountPlus_Click"
+                                                Style="{StaticResource Button.Icon}"
+                                                ToolTip="{local:Tr 'Rohkem'}">
+                                                <materialDesign:PackIcon
+                                                    Width="14"
+                                                    Height="14"
+                                                    Kind="Plus" />
+                                            </Button>
+                                        </StackPanel>
+                                        <TextBlock />
+                                    </DockPanel>
+                                    <TextBlock
+                                        Margin="0,6,0,0"
+                                        Style="{StaticResource Type.Caption}"
+                                        Text="{local:Tr 'Avad jaotatakse ühtlaselt üle redeli laiuse.'}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                        <TextBlock Style="{StaticResource SectionHelp}" Text="{local:Tr 'Perekonnad Ava ja Ava_Umar on pluginas kaasas ja laaditakse projekti esimesel kasutusel automaatselt.'}" />
+
+                        <!--  3. Placement  -->
+                        <TextBlock Style="{StaticResource SectionCaption}" Text="{local:Tr '3. Paigutus redelil'}" />
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <Border HorizontalAlignment="Stretch" Style="{StaticResource Segmented}">
+                                    <UniformGrid Columns="2">
+                                        <RadioButton
+                                            x:Name="AlignBottom"
+                                            Checked="Align_Checked"
+                                            Content="{local:Tr 'Redeli põhjaga'}"
+                                            GroupName="Align"
+                                            IsChecked="True"
+                                            Style="{StaticResource Segment}"
+                                            ToolTip="{local:Tr 'Ava alumine serv on kaablirenni põhjaga ühel kõrgusel'}" />
+                                        <RadioButton
+                                            x:Name="AlignCenter"
+                                            Checked="Align_Checked"
+                                            Content="{local:Tr 'Keskel'}"
+                                            GroupName="Align"
+                                            Style="{StaticResource Segment}"
+                                            ToolTip="{local:Tr 'Ava on kaablirenni suhtes keskel, varu jääb üles ja alla'}" />
+                                    </UniformGrid>
+                                </Border>
+                                <StackPanel x:Name="BelowOptions" Margin="0,10,0,0">
+                                    <DockPanel>
+                                        <TextBlock
+                                            DockPanel.Dock="Right"
+                                            Style="{StaticResource Unit}"
+                                            Text="mm" />
+                                        <TextBox
+                                            x:Name="BelowBox"
+                                            DockPanel.Dock="Right"
+                                            AutomationProperties.Name="Clearance below the tray in millimetres"
+                                            IsEnabled="{Binding IsChecked, ElementName=AddBelowCheck}"
+                                            Style="{StaticResource Input.Mm}"
+                                            Text="50" />
+                                        <CheckBox
+                                            x:Name="AddBelowCheck"
+                                            Content="{local:Tr 'Lisa varu ka alla'}"
+                                            Style="{StaticResource Input.Check}"
+                                            ToolTip="{local:Tr 'Ava ulatub redeli põhjast nii palju allapoole'}" />
+                                    </DockPanel>
+                                </StackPanel>
+                                <TextBlock
+                                    x:Name="AlignHelp"
+                                    Margin="0,8,0,0"
+                                    Style="{StaticResource Type.Caption}"
+                                    Text="{local:Tr 'Ava põhi on redeli põhjaga samal kõrgusel; kõrguse varu läheb ainult üles.'}" />
                             </StackPanel>
                         </Border>
 
-                        <!--  Size additions  -->
-                        <TextBlock Style="{StaticResource SectionCaption}" Text="Lisa ava mõõtudele" />
+                        <!--  4. Size additions  -->
+                        <TextBlock Style="{StaticResource SectionCaption}" Text="{local:Tr '4. Varu ava mõõtudele'}" />
                         <Border Style="{StaticResource Card}">
                             <Grid>
                                 <Grid.ColumnDefinitions>
+                                    <ColumnDefinition x:Name="WidthColumn" Width="*" />
+                                    <ColumnDefinition x:Name="WidthGapColumn" Width="12" />
                                     <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="12" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="12" />
-                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition x:Name="HeightGapColumn" Width="12" />
+                                    <ColumnDefinition x:Name="HeightColumn" Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel>
-                                    <TextBlock Margin="{StaticResource Gap.Bottom.XS}" Style="{StaticResource Type.Secondary}" Text="Laius" />
+                                <StackPanel x:Name="WidthField">
+                                    <TextBlock Margin="{StaticResource Gap.Bottom.XS}" Style="{StaticResource Type.Secondary}" Text="{local:Tr 'Laius'}" />
                                     <DockPanel>
                                         <TextBlock DockPanel.Dock="Right" Style="{StaticResource Unit}" Text="mm" />
                                         <TextBox
@@ -298,11 +544,12 @@
                                             Width="Auto"
                                             AutomationProperties.Name="Width addition in millimetres"
                                             Style="{StaticResource Input.Mm}"
-                                            Text="50" />
+                                            Text="50"
+                                            ToolTip="{local:Tr 'Lisatakse redeli mõlemale küljele'}" />
                                     </DockPanel>
                                 </StackPanel>
                                 <StackPanel Grid.Column="2">
-                                    <TextBlock Margin="{StaticResource Gap.Bottom.XS}" Style="{StaticResource Type.Secondary}" Text="Sügavus" />
+                                    <TextBlock Margin="{StaticResource Gap.Bottom.XS}" Style="{StaticResource Type.Secondary}" Text="{local:Tr 'Sügavus'}" />
                                     <DockPanel>
                                         <TextBlock DockPanel.Dock="Right" Style="{StaticResource Unit}" Text="mm" />
                                         <TextBox
@@ -310,11 +557,12 @@
                                             Width="Auto"
                                             AutomationProperties.Name="Depth addition in millimetres"
                                             Style="{StaticResource Input.Mm}"
-                                            Text="50" />
+                                            Text="50"
+                                            ToolTip="{local:Tr 'Lisatakse seina mõlemale poolele'}" />
                                     </DockPanel>
                                 </StackPanel>
-                                <StackPanel Grid.Column="4">
-                                    <TextBlock Margin="{StaticResource Gap.Bottom.XS}" Style="{StaticResource Type.Secondary}" Text="Kõrgus" />
+                                <StackPanel x:Name="HeightField" Grid.Column="4">
+                                    <TextBlock Margin="{StaticResource Gap.Bottom.XS}" Style="{StaticResource Type.Secondary}" Text="{local:Tr 'Kõrgus'}" />
                                     <DockPanel>
                                         <TextBlock DockPanel.Dock="Right" Style="{StaticResource Unit}" Text="mm" />
                                         <TextBox
@@ -322,82 +570,51 @@
                                             Width="Auto"
                                             AutomationProperties.Name="Height addition in millimetres"
                                             Style="{StaticResource Input.Mm}"
-                                            Text="50" />
+                                            Text="50"
+                                            ToolTip="{local:Tr 'Lisatakse redeli kohale (keskel paigutusel ka alla)'}" />
                                     </DockPanel>
                                 </StackPanel>
                             </Grid>
                         </Border>
+                        <TextBlock Style="{StaticResource SectionHelp}" Text="{local:Tr 'Varu lisatakse redeli mõõtudele. Sügavus on seina paksus pluss varu mõlemal pool.'}" />
 
                         <!--  Created openings  -->
-                        <TextBlock Style="{StaticResource SectionCaption}" Text="Loodud avad" />
+                        <TextBlock Style="{StaticResource SectionCaption}" Text="{local:Tr 'Loodud avad'}" />
                         <Border Style="{StaticResource Card}">
-                            <StackPanel>
-                                <DockPanel>
-                                    <Button
-                                        Click="Clear_Click"
-                                        DockPanel.Dock="Right"
-                                        Style="{StaticResource Button.Plain}"
-                                        ToolTip="Unusta selle seansi jooksul loodud avad (mudelist midagi ei kustutata)">
-                                        Tühjenda
-                                    </Button>
-                                    <StackPanel Orientation="Horizontal">
-                                        <Button
-                                            Margin="{StaticResource Gap.Right.S}"
-                                            AutomationProperties.Name="Previous created opening"
-                                            Click="Prev_Click"
-                                            Style="{StaticResource Button.Secondary}"
-                                            ToolTip="Näita eelmist loodud ava">
-                                            <StackPanel Orientation="Horizontal">
-                                                <materialDesign:PackIcon Kind="ChevronLeft" Style="{StaticResource ButtonIconLabel}" />
-                                                <TextBlock Text="Eelmine" />
-                                            </StackPanel>
-                                        </Button>
-                                        <Button
-                                            AutomationProperties.Name="Next created opening"
-                                            Click="Next_Click"
-                                            Style="{StaticResource Button.Secondary}"
-                                            ToolTip="Näita järgmist loodud ava">
-                                            <StackPanel Orientation="Horizontal">
-                                                <TextBlock Text="Järgmine" />
-                                                <materialDesign:PackIcon
-                                                    Margin="6,0,0,0"
-                                                    Kind="ChevronRight"
-                                                    Style="{StaticResource ButtonIconLabel}" />
-                                            </StackPanel>
-                                        </Button>
-                                    </StackPanel>
-                                </DockPanel>
-                                <Border Style="{StaticResource RowSeparator}" />
-                                <!--  Disclosure into the manager panel  -->
+                            <DockPanel>
                                 <Button
-                                    x:Name="ManagerToggleButton"
-                                    Padding="10,0"
-                                    HorizontalContentAlignment="Stretch"
-                                    Click="OpenManager_Click"
+                                    Click="Clear_Click"
+                                    DockPanel.Dock="Right"
                                     Style="{StaticResource Button.Plain}"
-                                    ToolTip="Halda loodud avasid: valideeri, otsi, paranda, märgi lubatuks">
-                                    <DockPanel>
-                                        <materialDesign:PackIcon
-                                            x:Name="ManagerChevron"
-                                            Width="16"
-                                            Height="16"
-                                            VerticalAlignment="Center"
-                                            DockPanel.Dock="Right"
-                                            Foreground="{DynamicResource Text.Tertiary}"
-                                            Kind="ChevronRight" />
-                                        <materialDesign:PackIcon
-                                            Width="16"
-                                            Height="16"
-                                            Margin="0,0,10,0"
-                                            VerticalAlignment="Center"
-                                            Kind="TableEye" />
-                                        <TextBlock
-                                            x:Name="ManagerToggleText"
-                                            VerticalAlignment="Center"
-                                            Text="Avade haldur" />
-                                    </DockPanel>
-                                </Button>
-                            </StackPanel>
+                                    ToolTip="{local:Tr 'Unusta selle seansi jooksul loodud avad (mudelist midagi ei kustutata)'}"
+                                    Content="{local:Tr 'Tühjenda'}" />
+                                <StackPanel Orientation="Horizontal">
+                                    <Button
+                                        Margin="{StaticResource Gap.Right.S}"
+                                        AutomationProperties.Name="Previous created opening"
+                                        Click="Prev_Click"
+                                        Style="{StaticResource Button.Secondary}"
+                                        ToolTip="{local:Tr 'Näita eelmist loodud ava'}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <materialDesign:PackIcon Kind="ChevronLeft" Style="{StaticResource ButtonIconLabel}" />
+                                            <TextBlock Text="{local:Tr 'Eelmine'}" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button
+                                        AutomationProperties.Name="Next created opening"
+                                        Click="Next_Click"
+                                        Style="{StaticResource Button.Secondary}"
+                                        ToolTip="{local:Tr 'Näita järgmist loodud ava'}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{local:Tr 'Järgmine'}" />
+                                            <materialDesign:PackIcon
+                                                Margin="6,0,0,0"
+                                                Kind="ChevronRight"
+                                                Style="{StaticResource ButtonIconLabel}" />
+                                        </StackPanel>
+                                    </Button>
+                                </StackPanel>
+                            </DockPanel>
                         </Border>
                     </StackPanel>
                 </ScrollViewer>
@@ -413,6 +630,158 @@
                     x:Name="ManagerPanel"
                     local:Motion.Reveal="True"
                     Visibility="Collapsed" />
+            </Border>
+        </Grid>
+
+        <!--  ============ Settings (in-window panel) ============  -->
+        <Grid
+            x:Name="SettingsHost"
+            Grid.RowSpan="2"
+            Visibility="Collapsed">
+            <Border Background="{DynamicResource Scrim}" MouseLeftButtonDown="SettingsScrim_MouseDown" />
+            <Border
+                x:Name="SettingsCard"
+                MaxWidth="400"
+                Margin="16,56,16,16"
+                Padding="20,16,20,16"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Top"
+                KeyboardNavigation.TabNavigation="Cycle"
+                Style="{StaticResource Floating}">
+                <DockPanel>
+                    <Button
+                        x:Name="SettingsDone"
+                        Margin="0,16,0,0"
+                        HorizontalAlignment="Right"
+                        Click="SettingsDone_Click"
+                        Content="{local:Tr 'Valmis'}"
+                        DockPanel.Dock="Bottom"
+                        MinWidth="88"
+                        Style="{StaticResource Button.Primary}" />
+                    <TextBlock
+                        Margin="0,0,0,12"
+                        DockPanel.Dock="Top"
+                        Style="{StaticResource Type.Section}"
+                        Text="{local:Tr 'Seaded'}" />
+                    <ScrollViewer
+                        MaxHeight="{Binding ActualHeight, ElementName=Root, Converter={x:Static local:SubtractConverter.Instance}, ConverterParameter=200}"
+                        Focusable="False"
+                        HorizontalScrollBarVisibility="Disabled"
+                        VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <TextBlock Margin="0,0,0,6" Style="{StaticResource Type.Group}" Text="{local:Tr 'Välimus'}" />
+                            <Border Style="{StaticResource Segmented}">
+                                <UniformGrid Columns="2">
+                                    <RadioButton
+                                        x:Name="ThemeDark"
+                                        Checked="Theme_Checked"
+                                        GroupName="Theme"
+                                        Style="{StaticResource Segment}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <materialDesign:PackIcon Kind="WeatherNight" Style="{StaticResource ButtonIconLabel}" />
+                                            <TextBlock Text="{local:Tr 'Tume'}" />
+                                        </StackPanel>
+                                    </RadioButton>
+                                    <RadioButton
+                                        x:Name="ThemeLight"
+                                        Checked="Theme_Checked"
+                                        GroupName="Theme"
+                                        Style="{StaticResource Segment}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <materialDesign:PackIcon Kind="WhiteBalanceSunny" Style="{StaticResource ButtonIconLabel}" />
+                                            <TextBlock Text="{local:Tr 'Hele'}" />
+                                        </StackPanel>
+                                    </RadioButton>
+                                </UniformGrid>
+                            </Border>
+
+                            <TextBlock Margin="0,16,0,6" Style="{StaticResource Type.Group}" Text="{local:Tr 'Keel'}" />
+                            <Border Style="{StaticResource Segmented}">
+                                <UniformGrid Columns="2">
+                                    <RadioButton
+                                        x:Name="LangEt"
+                                        Checked="Lang_Checked"
+                                        Content="Eesti"
+                                        GroupName="Lang"
+                                        Style="{StaticResource Segment}" />
+                                    <RadioButton
+                                        x:Name="LangEn"
+                                        Checked="Lang_Checked"
+                                        Content="English"
+                                        GroupName="Lang"
+                                        Style="{StaticResource Segment}" />
+                                </UniformGrid>
+                            </Border>
+
+                            <TextBlock Margin="0,16,0,6" Style="{StaticResource Type.Group}" Text="{local:Tr 'Duplikaadid'}" />
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <CheckBox
+                                        x:Name="OnlyOncePerLocation"
+                                        Content="{local:Tr 'Ära loo ava sinna, kus see juba on'}"
+                                        IsChecked="True"
+                                        Style="{StaticResource Input.Check}" />
+                                    <Border Style="{StaticResource RowSeparator}" />
+                                    <DockPanel>
+                                        <TextBlock Style="{StaticResource FormLabel}" Text="{local:Tr 'Tolerants'}" />
+                                        <TextBlock
+                                            DockPanel.Dock="Right"
+                                            Style="{StaticResource Unit}"
+                                            Text="mm" />
+                                        <TextBox
+                                            x:Name="TolMmBox"
+                                            HorizontalAlignment="Right"
+                                            AutomationProperties.Name="Proximity tolerance in millimetres"
+                                            Style="{StaticResource Input.Mm}"
+                                            Text="10"
+                                            ToolTip="{local:Tr 'Selle kauguse sees loetakse kaks ava samaks kohaks'}" />
+                                    </DockPanel>
+                                    <TextBlock
+                                        Margin="0,6,0,0"
+                                        Style="{StaticResource Type.Caption}"
+                                        Text="{local:Tr 'Kui olemasolev ava on uuest lähemal kui see kaugus, uut ava ei looda.'}" />
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Margin="0,16,0,6" Style="{StaticResource Type.Group}" Text="{local:Tr 'Ava perekond'}" />
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <CheckBox
+                                        x:Name="UseCustomFamilyCheck"
+                                        Checked="UseCustomFamily_Changed"
+                                        Content="{local:Tr 'Kasuta oma perekonda'}"
+                                        Style="{StaticResource Input.Check}"
+                                        Unchecked="UseCustomFamily_Changed" />
+                                    <ComboBox
+                                        x:Name="FamilyCombo"
+                                        Margin="0,10,0,0"
+                                        AutomationProperties.Name="Opening family type"
+                                        IsEnabled="{Binding IsChecked, ElementName=UseCustomFamilyCheck}"
+                                        SelectionChanged="FamilyCombo_SelectionChanged"
+                                        Style="{StaticResource Input.Combo}"
+                                        ToolTip="{local:Tr 'Perekonna tüüp, millega avad luuakse'}">
+                                        <ComboBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <TextBlock TextTrimming="CharacterEllipsis">
+                                                    <Run Text="{Binding Name, Mode=OneWay}" />
+                                                    <Run Foreground="{DynamicResource Text.Tertiary}" Text="{Binding Family.Name, Mode=OneWay, StringFormat=' · {0}'}" />
+                                                </TextBlock>
+                                            </DataTemplate>
+                                        </ComboBox.ItemTemplate>
+                                    </ComboBox>
+                                    <TextBlock
+                                        Margin="0,6,0,0"
+                                        Style="{StaticResource Type.Caption}"
+                                        Text="{local:Tr 'Tavaliselt pole seda vaja: plugin kasutab kaasasolevaid perekondi Ava ja Ava_Umar. Oma perekonnal peavad olema parameetrid Width, Height ja Depth.'}" />
+                                </StackPanel>
+                            </Border>
+                            <TextBlock
+                                Margin="0,12,0,0"
+                                Style="{StaticResource Type.Caption}"
+                                Text="{local:Tr 'Mudel, kuju, paigutus ja varud jäetakse meelde iga projekti jaoks eraldi.'}" />
+                        </StackPanel>
+                    </ScrollViewer>
+                </DockPanel>
             </Border>
         </Grid>
 

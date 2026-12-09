@@ -30,8 +30,8 @@ public class ThemeManager
         set { _isDarkMode = value; SaveConfig(); }
     }
 
-    public double WindowWidth { get; set; } = 380;
-    public double WindowHeight { get; set; } = 720;
+    public double WindowWidth { get; set; } = 400;
+    public double WindowHeight { get; set; } = 780;
     public double WindowLeft { get; set; } = 100;
     public double WindowTop { get; set; } = 100;
 
@@ -43,6 +43,12 @@ public class ThemeManager
     public double ExtWidthMm { get; set; } = 0;         // Width extension (mm)
     public double ExtDepthMm { get; set; } = 100;       // Depth extension (mm)
     public double ExtHeightMm { get; set; } = 0;         // Height extension (mm)
+
+    /// <summary>UI language: "et" (default) or "en".</summary>
+    public string Language { get; set; } = RedeliAvad.Loc.Estonian;
+
+    /// <summary>The "how it works" guide was shown once (first start on this computer).</summary>
+    public bool GuideShown { get; set; }
 
     public event EventHandler ThemeChanged;
 
@@ -96,9 +102,12 @@ public class ThemeManager
 
     // ------------------------------------------------------------------ apply
 
-    public void ToggleTheme()
+    public void ToggleTheme() => SetDarkMode(!_isDarkMode);
+
+    public void SetDarkMode(bool dark)
     {
-        _isDarkMode = !_isDarkMode;
+        if (dark == _isDarkMode) return;
+        _isDarkMode = dark;
         ApplyTheme();
         SaveConfig();
         ThemeChanged?.Invoke(this, EventArgs.Empty);
@@ -226,6 +235,8 @@ public class ThemeManager
             if (config.ContainsKey("ExtWidthMm")) ExtWidthMm = Convert.ToDouble(config["ExtWidthMm"]);
             if (config.ContainsKey("ExtDepthMm")) ExtDepthMm = Convert.ToDouble(config["ExtDepthMm"]);
             if (config.ContainsKey("ExtHeightMm")) ExtHeightMm = Convert.ToDouble(config["ExtHeightMm"]);
+            if (config.ContainsKey("Language")) Language = Convert.ToString(config["Language"]);
+            if (config.ContainsKey("GuideShown")) GuideShown = Convert.ToBoolean(config["GuideShown"]);
         }
         catch { /* ignore */ }
     }
@@ -257,7 +268,9 @@ public class ThemeManager
                 ["TolMm"] = TolMm,
                 ["ExtWidthMm"] = ExtWidthMm,
                 ["ExtDepthMm"] = ExtDepthMm,
-                ["ExtHeightMm"] = ExtHeightMm
+                ["ExtHeightMm"] = ExtHeightMm,
+                ["Language"] = Language,
+                ["GuideShown"] = GuideShown
             };
 
             Directory.CreateDirectory(Path.GetDirectoryName(ConfigFilePath));
