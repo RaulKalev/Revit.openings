@@ -786,6 +786,7 @@ namespace RedeliAvad
 
             SheetTitle.Text = _sheet.Title ?? "";
             SheetMessage.Text = _sheet.Message ?? "";
+            SheetMessage.ClearValue(TextBlock.ForegroundProperty);
             SheetMessage.Visibility = string.IsNullOrEmpty(_sheet.Message) ? System.Windows.Visibility.Collapsed : System.Windows.Visibility.Visible;
             SheetPrimary.Content = _sheet.PrimaryText;
             SheetPrimary.Style = (Style)FindResource(_sheet.IsDestructive ? "Button.Destructive" : "Button.Primary");
@@ -794,6 +795,7 @@ namespace RedeliAvad
             SheetInputPanel.Visibility = _sheet.HasInput ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
             SheetInputLabel.Text = _sheet.InputLabel ?? "";
             SheetInput.Text = _sheet.InputText ?? "";
+            BuildSheetFields(_sheet);
 
             SheetIcon.Kind = _sheet.IsError ? PackIconKind.AlertCircleOutline
                 : _sheet.IsDestructive ? PackIconKind.AlertOutline
@@ -809,7 +811,8 @@ namespace RedeliAvad
             Dispatcher.BeginInvoke(new Action(() =>
             {
                 if (_sheet != sheet) return;
-                if (sheet.HasInput) SheetInput.Focus();
+                if (sheet.HasFields && _sheetFieldBoxes.Count > 0) { _sheetFieldBoxes[0].Focus(); _sheetFieldBoxes[0].SelectAll(); }
+                else if (sheet.HasInput) SheetInput.Focus();
                 else if (sheet.IsDestructive && sheet.HasSecondary) SheetSecondary.Focus(); // destructive is never the default
                 else SheetPrimary.Focus();
             }), System.Windows.Threading.DispatcherPriority.Input);
@@ -819,9 +822,63 @@ namespace RedeliAvad
         {
             var r = _sheet;
             if (r == null) return;
+            if (primary && r.HasFields && !ReadSheetFields(r)) return;
             var text = SheetInput.Text ?? "";
             NextSheet();
             r.Completed?.Invoke(primary, text);
+        }
+
+        private readonly List<TextBox> _sheetFieldBoxes = new List<TextBox>();
+
+        private void BuildSheetFields(SheetRequest r)
+        {
+            SheetFieldsPanel.Children.Clear();
+            _sheetFieldBoxes.Clear();
+            SheetFieldsPanel.Visibility = r.HasFields ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
+            if (!r.HasFields) return;
+
+            foreach (var f in r.Fields)
+            {
+                var row = new DockPanel { Margin = new Thickness(0, 4, 0, 4) };
+                var unit = new TextBlock { Text = f.Unit ?? "", Style = (Style)FindResource("Unit") };
+                DockPanel.SetDock(unit, Dock.Right);
+                var box = new TextBox
+                {
+                    Text = f.IsInteger ? ((int)Math.Round(f.Value)).ToString(CultureInfo.InvariantCulture) : f.Value.ToString("0.##", CultureInfo.InvariantCulture),
+                    Style = (Style)FindResource("Input.Mm"),
+                    ToolTip = f.ToolTip
+                };
+                System.Windows.Automation.AutomationProperties.SetName(box, f.Label ?? "");
+                DockPanel.SetDock(box, Dock.Right);
+                var label = new TextBlock { Text = f.Label ?? "", Style = (Style)FindResource("FormLabel") };
+                row.Children.Add(unit);
+                row.Children.Add(box);
+                row.Children.Add(label);
+                SheetFieldsPanel.Children.Add(row);
+                _sheetFieldBoxes.Add(box);
+            }
+        }
+
+        /// <summary>Copies the field values back; false (and focus on the bad field) when one isn't a valid number.</summary>
+        private bool ReadSheetFields(SheetRequest r)
+        {
+            for (int i = 0; i < r.Fields.Count && i < _sheetFieldBoxes.Count; i++)
+            {
+                var f = r.Fields[i];
+                var box = _sheetFieldBoxes[i];
+                double v;
+                if (!TryParseMm(box.Text, out v) || v < f.Min || v > f.Max || (f.IsInteger && Math.Abs(v - Math.Round(v)) > 1e-9))
+                {
+                    box.Focus();
+                    box.SelectAll();
+                    SheetMessage.Text = L.F("{0}: sisesta arv vahemikus {1}–{2}.", f.Label, f.Min.ToString("0.##"), f.Max.ToString("0.##"));
+                    SheetMessage.Visibility = System.Windows.Visibility.Visible;
+                    SheetMessage.SetResourceReference(TextBlock.ForegroundProperty, "Status.Error");
+                    return false;
+                }
+                f.Value = v;
+            }
+            return true;
         }
 
         private void SheetPrimary_Click(object sender, RoutedEventArgs e) => CompleteSheet(true);

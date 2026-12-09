@@ -863,6 +863,8 @@
                         VerticalScrollBarVisibility="Auto">
                         <StackPanel Margin="34,0,0,0">
                             <TextBlock x:Name="SheetMessage" Style="{StaticResource Type.Body}" />
+                            <!--  Number fields (built in code from SheetRequest.Fields)  -->
+                            <StackPanel x:Name="SheetFieldsPanel" Margin="0,10,0,0" />
                             <StackPanel x:Name="SheetInputPanel" Margin="0,14,0,0">
                                 <TextBlock
                                     x:Name="SheetInputLabel"

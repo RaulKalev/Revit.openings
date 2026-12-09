@@ -21,7 +21,20 @@ namespace RedeliAvad
         Unlink,
         DeleteOpening,
         ShowOnPlan,
-        ClearPlanMarkers
+        ClearPlanMarkers,
+        Resize
+    }
+
+    /// <summary>New sizes for placed openings (null = keep each opening's current value).</summary>
+    public class OpeningResizePayload
+    {
+        public double? ClearanceWidthMm { get; set; }
+        public double? ClearanceHeightMm { get; set; }
+        public double? ClearanceDepthMm { get; set; }
+        /// <summary>Round rows only: new diameter / number of openings / gap when they don't fit the tray.</summary>
+        public double? DiameterMm { get; set; }
+        public int? Count { get; set; }
+        public double GapMm { get; set; }
     }
 
     /// <summary>Everything a Fix/Recreate operation needs, captured on the UI thread.</summary>
@@ -65,6 +78,7 @@ namespace RedeliAvad
         /// <summary>Fix payloads (one or many rows).</summary>
         public List<OpeningFixPayload> FixPayloads { get; set; }
         public string AllowReason { get; set; }
+        public OpeningResizePayload ResizePayload { get; set; }
 
         /// <summary>Called with the fresh row list after any model-changing request.</summary>
         public Action<List<OpeningManagerItem>> ItemsReady { get; set; }
@@ -129,6 +143,9 @@ namespace RedeliAvad
                         break;
                     case OpeningManagerRequest.ClearPlanMarkers:
                         PlanMarkers.Clear(doc);
+                        break;
+                    case OpeningManagerRequest.Resize:
+                        DoResize(doc, targets, ResizePayload);
                         break;
                 }
             }
@@ -490,6 +507,226 @@ namespace RedeliAvad
             if (!TempMemory.CreatedIds.Contains(fi.Id))
                 TempMemory.CreatedIds.Add(fi.Id);
             return true;
+        }
+
+        // ------------------------------------------------------------------
+        // Resize (#3.3): change clearances, or a round row's diameter / count
+        // ------------------------------------------------------------------
+
+        private void DoResize(Document doc, List<OpeningManagerItem> items, OpeningResizePayload r)
+        {
+            if (r == null || items == null || items.Count == 0) return;
+
+            int changed = 0, failed = 0, skipped = 0;
+
+            // One group per tray × wall crossing: a round row is rebuilt as a whole.
+            var groups = items
+                .Where(i => !string.IsNullOrEmpty(i.SourceUniqueId) && !string.IsNullOrEmpty(i.HostUniqueId))
+                .GroupBy(i => string.Join("|", i.SourceLinkUniqueId ?? "", i.SourceUniqueId, i.HostLinkUniqueId ?? "", i.HostUniqueId))
+                .ToList();
+
+            using (var t = new Transaction(doc, L.T("Avade haldur – muuda suurust")))
+            {
+                t.Start();
+                foreach (var g in groups)
+                {
+                    var live = g.Select(i => new { Item = i, Fi = string.IsNullOrEmpty(i.OpeningUniqueId) ? null : doc.GetElement(i.OpeningUniqueId) as FamilyInstance })
+                                .Where(x => x.Fi != null)
+                                .Select(x => new { x.Item, x.Fi, Rec = OpeningLinkStorage.TryReadLink(x.Fi) })
+                                .Where(x => x.Rec != null)
+                                .ToList();
+                    if (live.Count == 0) { skipped += g.Count(); continue; }
+
+                    var first = live[0];
+                    Transform st, ht; string e1, e2;
+                    var source = OpeningValidationService.ResolveElement(doc, first.Rec.SourceElementUniqueId, first.Rec.SourceLinkInstanceUniqueId, out st, out e1);
+                    var host = OpeningValidationService.ResolveElement(doc, first.Rec.HostElementUniqueId, first.Rec.HostLinkInstanceUniqueId, out ht, out e2);
+                    if (source == null || host == null) { failed += live.Count; continue; }
+
+                    double srcW, srcH;
+                    OpeningValidationService.GetSourceSizesMm(source, out srcW, out srcH);
+                    if (double.IsNaN(srcW)) srcW = 0; if (double.IsNaN(srcH)) srcH = 0;
+                    var dir = OpeningGeometry.GetDirection(source, st);
+                    var spec0 = PlacementSpec.TryParse(first.Rec.Notes);
+
+                    try
+                    {
+                        if (spec0 != null && spec0.IsRound)
+                        {
+                            if (ResizeRoundRow(doc, g.ToList(), live.Select(x => x.Fi).ToList(), first.Rec, spec0, source, st, host, ht, srcW, srcH, dir, r))
+                                changed += live.Count;
+                            else failed += live.Count;
+                        }
+                        else
+                        {
+                            foreach (var x in live)
+                            {
+                                if (ResizeRectOpening(doc, x.Fi, x.Rec, PlacementSpec.TryParse(x.Rec.Notes), source, st, host, ht, srcW, srcH, dir, r))
+                                    changed++;
+                                else failed++;
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        failed += live.Count;
+                        OpeningManagerLog.Error("Resize failed", ex);
+                    }
+                }
+                t.Commit();
+            }
+
+            var msg = L.F("Muudetud: {0}", changed) +
+                      (failed > 0 ? L.F(", ebaõnnestus: {0}", failed) : "") +
+                      (skipped > 0 ? L.F(", vahele jäetud (kustutatud): {0}", skipped) : "") + ".";
+            OpeningManagerLog.Info(msg);
+            Notify(msg, failed > 0);
+            DoRefresh(doc);
+        }
+
+        /// <summary>Rectangular opening: new clearances → new size and (bottom alignment) new centre, changed in place.</summary>
+        private bool ResizeRectOpening(Document doc, FamilyInstance fi, OpeningLinkRecord rec, PlacementSpec spec,
+            Element source, Transform st, Element host, Transform ht, double srcW, double srcH, XYZ dir, OpeningResizePayload r)
+        {
+            var clrW = r.ClearanceWidthMm ?? rec.ClearanceMm;
+            var clrH = r.ClearanceHeightMm ?? rec.ClearanceHeightMm;
+            var clrD = r.ClearanceDepthMm ?? rec.ClearanceDepthMm;
+
+            if (spec == null) spec = new PlacementSpec { Shape = OpeningShapeKind.Rectangular, Alignment = OpeningAlignment.Center, BottomMm = rec.ClearanceHeightMm };
+            spec.TopMm = clrH;
+            if (spec.Alignment == OpeningAlignment.Center) spec.BottomMm = clrH; // bottom alignment keeps its "below" value
+
+            var center = OpeningValidationService.ExpectedCenter(source, st, host, ht, spec, srcH, dir);
+            var depthNow = rec.OpeningDepthMm > 0.1 ? rec.OpeningDepthMm : OpeningGeometry.FeetToMm(GetParamFt(fi, "Depth"));
+            // Depth = wall thickness + clearance on both faces: swap the old clearance for the new one.
+            var depthMm = Math.Max(1.0, depthNow - 2.0 * rec.ClearanceDepthMm + 2.0 * clrD);
+
+            rec.ClearanceMm = clrW;
+            rec.ClearanceHeightMm = clrH;
+            rec.ClearanceDepthMm = clrD;
+            rec.Notes = spec.ToString();
+            OpeningLinkStorage.SaveLink(fi, rec);
+
+            var ok = FixExistingOpening(doc, fi, new OpeningFixPayload
+            {
+                OpeningUniqueId = fi.UniqueId,
+                TargetCenter = center,
+                TargetWidthMm = srcW + 2.0 * clrW,
+                TargetHeightMm = OpeningValidationService.ExpectedHeightMm(srcH, spec, clrH),
+                TargetDepthMm = depthMm
+            });
+            UpdateIndexFromRecord(doc, fi);
+            return ok;
+        }
+
+        private static double GetParamFt(Element e, string name)
+        {
+            var p = e.LookupParameter(name);
+            return p != null && p.StorageType == StorageType.Double ? p.AsDouble() : 0.0;
+        }
+
+        /// <summary>Round row: deletes its openings and places the row again with the new diameter / count.</summary>
+        private bool ResizeRoundRow(Document doc, List<OpeningManagerItem> groupItems, List<FamilyInstance> live, OpeningLinkRecord rec,
+            PlacementSpec spec0, Element source, Transform st, Element host, Transform ht, double srcW, double srcH, XYZ dir,
+            OpeningResizePayload r)
+        {
+            var d = r.DiameterMm ?? spec0.DiameterMm;
+            var n = Math.Max(1, r.Count ?? spec0.Count);
+            var clrD = r.ClearanceDepthMm ?? rec.ClearanceDepthMm;
+            var wallMm = (rec.OpeningDepthMm > 0.1 ? rec.OpeningDepthMm : OpeningGeometry.FeetToMm(GetParamFt(live[0], "Depth"))) - 2.0 * rec.ClearanceDepthMm;
+            var depthMm = Math.Max(1.0, wallMm + 2.0 * clrD);
+
+            var symbol = BuiltInFamilies.GetRoundSymbol(doc, d);
+            if (symbol == null)
+            {
+                Notify(L.T("Ava perekonda ei õnnestunud laadida. Vali oma perekond seadetes."), true);
+                return false;
+            }
+            if (!symbol.IsActive) { symbol.Activate(); doc.Regenerate(); }
+
+            // Old row out (live openings and the index entries of deleted ones of this crossing).
+            foreach (var it in groupItems) OpeningLinkStorage.RemoveIndexEntry(doc, it.OpeningUniqueId);
+            foreach (var fi in live)
+            {
+                TempMemory.CreatedIds.Remove(fi.Id);
+                doc.Delete(fi.Id);
+            }
+
+            var hostLink = string.IsNullOrEmpty(rec.HostLinkInstanceUniqueId) ? null : doc.GetElement(rec.HostLinkInstanceUniqueId) as RevitLinkInstance;
+            var offsets = PlacementSpec.RowOffsetsMm(srcW, n, d, r.GapMm);
+            for (int i = 0; i < n; i++)
+            {
+                var spec = new PlacementSpec
+                {
+                    Shape = OpeningShapeKind.Round,
+                    Alignment = spec0.Alignment,
+                    TopMm = spec0.TopMm,
+                    BottomMm = spec0.BottomMm,
+                    DiameterMm = d,
+                    Count = n,
+                    Index = i,
+                    LateralMm = offsets[i]
+                };
+                var center = OpeningValidationService.ExpectedCenter(source, st, host, ht, spec, srcH, dir);
+                if (center == null) return false;
+                CreateManagedOpening(doc, symbol, source, st, host, hostLink, center, spec,
+                    d, d, depthMm, rec.ClearanceMm, rec.ClearanceHeightMm, clrD);
+            }
+            return true;
+        }
+
+        /// <summary>Places one opening, orients it along the source and links it (used by recreate and resize).</summary>
+        private FamilyInstance CreateManagedOpening(Document doc, FamilySymbol symbol, Element source, Transform st, Element host,
+            RevitLinkInstance hostLink, XYZ center, PlacementSpec spec, double widthMm, double heightMm, double depthMm,
+            double clrWmm, double clrHmm, double clrDmm)
+        {
+            var level = PlacementHelpers.FindNearestLevel(doc, center.Z);
+            var fi = level != null
+                ? doc.Create.NewFamilyInstance(center, symbol, level, StructuralType.NonStructural)
+                : doc.Create.NewFamilyInstance(center, symbol, StructuralType.NonStructural);
+            PlacementHelpers.SetLevelAndOffset(fi, level, center.Z);
+
+            var dir = OpeningGeometry.GetDirection(source, st);
+            if (dir != null && Math.Abs(dir.Z) < 0.99)
+            {
+                var angle = Math.Atan2(dir.Y, dir.X);
+                var axis = Line.CreateBound(center, center + XYZ.BasisZ);
+                try { ElementTransformUtils.RotateElement(doc, fi.Id, axis, angle); } catch { }
+            }
+
+            var wFt = OpeningGeometry.MmToFeet(widthMm);
+            var hFt = OpeningGeometry.MmToFeet(heightMm);
+            var dFt = OpeningGeometry.MmToFeet(depthMm);
+            if (spec == null || !spec.IsRound)
+            {
+                OpeningGeometry.SetDoubleParam(fi, "Width", wFt);
+                OpeningGeometry.SetDoubleParam(fi, "Height", hFt);
+            }
+            OpeningGeometry.SetDoubleParam(fi, "Depth", dFt);
+
+            OpeningLinkStorage.SaveNewLink(doc, fi, source, host, hostLink, center, wFt, hFt, dFt,
+                OpeningGeometry.MmToFeet(clrWmm), OpeningGeometry.MmToFeet(clrHmm), OpeningGeometry.MmToFeet(clrDmm), spec);
+
+            if (!TempMemory.CreatedIds.Contains(fi.Id)) TempMemory.CreatedIds.Add(fi.Id);
+            return fi;
+        }
+
+        /// <summary>Keeps the index entry (used for deleted-opening detection) in step with the opening's record.</summary>
+        private static void UpdateIndexFromRecord(Document doc, FamilyInstance fi)
+        {
+            var rec = OpeningLinkStorage.TryReadLink(fi);
+            if (rec == null) return;
+            var entry = OpeningLinkStorage.ReadIndexEntries(doc).FirstOrDefault(e => e.OpeningUniqueId == fi.UniqueId);
+            if (entry == null) return;
+            entry.CenterXyz = rec.OpeningCenterXyz;
+            entry.WidthMm = rec.OpeningWidthMm;
+            entry.HeightMm = rec.OpeningHeightMm;
+            entry.DepthMm = rec.OpeningDepthMm;
+            entry.ClearanceMm = rec.ClearanceMm;
+            entry.ClearanceHeightMm = rec.ClearanceHeightMm;
+            entry.ClearanceDepthMm = rec.ClearanceDepthMm;
+            entry.Placement = rec.Notes ?? "";
+            OpeningLinkStorage.AddOrUpdateIndexEntry(doc, entry);
         }
 
         // ------------------------------------------------------------------

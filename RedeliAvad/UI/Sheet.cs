@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace RedeliAvad
 {
@@ -27,8 +28,25 @@ namespace RedeliAvad
         /// <summary>Called with (primary chosen, input text).</summary>
         public Action<bool, string> Completed { get; set; }
 
+        /// <summary>Optional number fields (label, value, unit). The values are read back into <see cref="SheetField.Value"/>
+        /// before <see cref="Completed"/> runs; the sheet stays open while a value is not a valid number.</summary>
+        public List<SheetField> Fields { get; set; }
+
         public bool HasSecondary => SecondaryText != null;
         public bool HasInput => InputLabel != null;
+        public bool HasFields => Fields != null && Fields.Count > 0;
+    }
+
+    /// <summary>One number row in a sheet.</summary>
+    public class SheetField
+    {
+        public string Label { get; set; }
+        public string Unit { get; set; } = "mm";
+        public double Value { get; set; }
+        public double Min { get; set; }
+        public double Max { get; set; } = 100000;
+        public bool IsInteger { get; set; }
+        public string ToolTip { get; set; }
     }
 
     /// <summary>Implemented by the window that hosts sheets (MainWindow).</summary>

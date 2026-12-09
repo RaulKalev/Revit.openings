@@ -298,6 +298,22 @@ namespace RedeliAvad
             ["Plaanile „{0}“ märgiti {1} puuduvat ava."] = "Marked {1} missing openings on plan “{0}”.",
             ["Markereid ei õnnestunud kuvada."] = "Could not show the markers.",
             ["3D-vaate tüüpi ei leitud."] = "No 3D view type found.",
+            // Resize
+            ["Muuda suurust…"] = "Change size…",
+            ["Muuda suurust"] = "Change size",
+            ["Muuda kõigi valitud avade varu või ümarate avade läbimõõtu ja arvu"] = "Change the clearance of all selected openings, or the diameter and count of round ones",
+            ["Kustutatud avade suurust ei saa muuta – taasloo need enne."] = "Deleted openings can't be resized. Recreate them first.",
+            ["Laiuse varu"] = "Width clearance",
+            ["Kõrguse varu"] = "Height clearance",
+            ["Sügavuse varu"] = "Depth clearance",
+            ["Muuda ava suurust"] = "Change opening size",
+            ["Muuda {0} ava suurust"] = "Change the size of {0} openings",
+            ["Varu lisatakse redeli mõõtudele. Ümarad avad paigutatakse uuesti uue läbimõõdu ja arvuga."] = "Clearance is added to the tray size. Round openings are placed again with the new diameter and count.",
+            ["Varu lisatakse redeli mõõtudele, nagu avade loomisel."] = "Clearance is added to the tray size, the same as when creating openings.",
+            ["Avade haldur – muuda suurust"] = "Opening manager – change size",
+            ["Muudetud: {0}"] = "Changed: {0}",
+            [", vahele jäetud (kustutatud): {0}"] = ", skipped (deleted): {0}",
+            ["{0}: sisesta arv vahemikus {1}–{2}."] = "{0}: enter a number from {1} to {2}.",
         };
     }
 }

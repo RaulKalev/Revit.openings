@@ -328,6 +328,11 @@
                                                             <materialDesign:PackIcon Kind="MapMarkerOutline" Style="{StaticResource MenuIcon}" />
                                                         </MenuItem.Icon>
                                                     </MenuItem>
+                                                    <MenuItem Click="RowResize_Click" Header="{local:Tr 'Muuda suurust…'}">
+                                                        <MenuItem.Icon>
+                                                            <materialDesign:PackIcon Kind="ResizeBottomRight" Style="{StaticResource MenuIcon}" />
+                                                        </MenuItem.Icon>
+                                                    </MenuItem>
                                                     <Separator Style="{StaticResource MenuSeparator}" />
                                                     <MenuItem
                                                         Click="MarkAllowed_Click"
@@ -544,6 +549,16 @@
                     Margin="0,0,10,0"
                     VerticalAlignment="Center"
                     Style="{StaticResource Type.Secondary}" />
+                <Button
+                    Margin="0,0,6,0"
+                    Click="BulkResize_Click"
+                    Style="{StaticResource Button.Secondary}"
+                    ToolTip="{local:Tr 'Muuda kõigi valitud avade varu või ümarate avade läbimõõtu ja arvu'}">
+                    <StackPanel Orientation="Horizontal">
+                        <materialDesign:PackIcon Kind="ResizeBottomRight" Style="{StaticResource ButtonIconLabel}" />
+                        <TextBlock Text="{local:Tr 'Muuda suurust'}" />
+                    </StackPanel>
+                </Button>
                 <Button
                     Margin="0,0,6,0"
                     Click="BulkAllow_Click"

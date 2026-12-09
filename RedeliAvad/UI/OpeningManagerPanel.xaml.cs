@@ -555,6 +555,83 @@ namespace RedeliAvad
                 L.T("Kustuta"), true, () => RaiseBulk(rows, OpeningManagerRequest.DeleteOpening));
         }
 
+        // ----- resize (#3.3) -----
+
+        private void RowResize_Click(object sender, RoutedEventArgs e)
+        {
+            var item = ItemFromSender(sender);
+            if (item != null) ResizeRows(item.All);
+        }
+
+        private void BulkResize_Click(object sender, RoutedEventArgs e) => ResizeRows(SelectedRows());
+
+        /// <summary>Asks for new clearances (rectangular) and diameter / count (round), then resizes every opening.</summary>
+        private void ResizeRows(List<OpeningManagerItem> rows)
+        {
+            var live = rows.Where(i => i.Status != OpeningStatus.MissingOpening &&
+                                       i.Status != OpeningStatus.MissingSource &&
+                                       i.Status != OpeningStatus.MissingHost).ToList();
+            if (live.Count == 0)
+            {
+                SetStatusMessage(L.T("Kustutatud avade suurust ei saa muuta – taasloo need enne."), true);
+                return;
+            }
+
+            var rect = live.FirstOrDefault(i => !i.IsRound);
+            var round = live.FirstOrDefault(i => i.IsRound);
+            var roundSpec = round != null ? PlacementSpec.TryParse(round.Placement) : null;
+
+            var fields = new List<SheetField>();
+            SheetField fW = null, fH = null, fN = null, fDia = null, fGap = null;
+            if (rect != null)
+            {
+                fW = new SheetField { Label = L.T("Laiuse varu"), Value = rect.ClearanceMm, ToolTip = L.T("Lisatakse redeli mõlemale küljele") };
+                fH = new SheetField { Label = L.T("Kõrguse varu"), Value = rect.ClearanceHeightMm, ToolTip = L.T("Lisatakse redeli kohale (keskel paigutusel ka alla)") };
+                fields.Add(fW);
+                fields.Add(fH);
+            }
+            var fD = new SheetField { Label = L.T("Sügavuse varu"), Value = live[0].ClearanceDepthMm, ToolTip = L.T("Lisatakse seina mõlemale poolele") };
+            fields.Add(fD);
+            if (round != null)
+            {
+                fDia = new SheetField { Label = L.T("Läbimõõt"), Value = round.DiameterMm > 0.1 ? round.DiameterMm : 110, Min = 1 };
+                fN = new SheetField { Label = L.T("Avasid redeli kohta"), Unit = "", IsInteger = true, Min = 1, Max = 12, Value = roundSpec != null ? roundSpec.Count : 1 };
+                fGap = new SheetField { Label = L.T("Vahe avade vahel"), Value = 0, ToolTip = L.T("Kui avad redeli laiusele ei mahu, jäetakse nende vahele see vahe") };
+                fields.Add(fDia);
+                fields.Add(fN);
+                fields.Add(fGap);
+            }
+
+            var host = Window.GetWindow(this) as ISheetPresenter;
+            if (host == null) return;
+
+            var count = live.Count;
+            host.ShowSheet(new SheetRequest
+            {
+                Title = count == 1 ? L.T("Muuda ava suurust") : L.F("Muuda {0} ava suurust", count),
+                Message = round != null
+                    ? L.T("Varu lisatakse redeli mõõtudele. Ümarad avad paigutatakse uuesti uue läbimõõdu ja arvuga.")
+                    : L.T("Varu lisatakse redeli mõõtudele, nagu avade loomisel."),
+                Fields = fields,
+                PrimaryText = L.T("Muuda"),
+                SecondaryText = L.T("Loobu"),
+                Completed = (ok, _) =>
+                {
+                    if (!ok || _handler == null) return;
+                    _handler.ResizePayload = new OpeningResizePayload
+                    {
+                        ClearanceWidthMm = fW != null ? fW.Value : (double?)null,
+                        ClearanceHeightMm = fH != null ? fH.Value : (double?)null,
+                        ClearanceDepthMm = fD.Value,
+                        DiameterMm = fDia != null ? fDia.Value : (double?)null,
+                        Count = fN != null ? (int)Math.Round(fN.Value) : (int?)null,
+                        GapMm = fGap != null ? fGap.Value : 0.0
+                    };
+                    RaiseBulk(live, OpeningManagerRequest.Resize);
+                }
+            });
+        }
+
         // ----- missing openings on the plan -----
 
         private List<OpeningManagerItem> MissingRows() =>
