@@ -63,7 +63,6 @@ namespace RedeliAvad
             _uiDoc = uiDoc;
             _doc = doc;
             _currentView = currentView;
-            DocumentTitleText.Text = doc?.Title ?? "";
 
             InitializeWindowPlacement();
 

@@ -175,12 +175,6 @@
             <!--  Title + project name (no app icon)  -->
             <StackPanel Margin="16,0,8,0" VerticalAlignment="Center">
                 <TextBlock FontWeight="SemiBold" Text="{local:Tr 'Avade loomine'}" />
-                <TextBlock
-                    x:Name="DocumentTitleText"
-                    MaxWidth="220"
-                    FontSize="{StaticResource FontSize.Caption}"
-                    Foreground="{DynamicResource Text.Tertiary}"
-                    TextTrimming="CharacterEllipsis" />
             </StackPanel>
         </DockPanel>
         <Border
