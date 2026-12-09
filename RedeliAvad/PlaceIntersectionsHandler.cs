@@ -59,6 +59,7 @@ namespace RedeliAvad
             }
             finally
             {
+                OpeningLinkStorage.AbortIndexBatch(); // no-op after a normal run (already written)
                 // Reset so an aborted "selected only" run never leaks into the next "all" run.
                 UseSelectedOnly = false;
                 SelectedTrayIds = null;
@@ -122,11 +123,15 @@ namespace RedeliAvad
                 new ElementCategoryFilter(BuiltInCategory.OST_Walls),
                 new ElementCategoryFilter(BuiltInCategory.OST_StructuralFraming));
 
-            var hostElements = new FilteredElementCollector(linkDoc)
+            // Only walls/beams near the trays: the trays' overall box, taken into the link's coordinates.
+            // (Faster on big links and on "selected only" runs; anything outside that box can't be crossed.)
+            var trayBoxes = traySolids.Select(ts => SolidBox(ts.Solid)).ToList();
+            var nearTrays = TraysOutlineInLink(trayBoxes, linkToHost.Inverse);
+            var hostCollector = new FilteredElementCollector(linkDoc)
                 .WherePasses(hostFilter)
-                .WhereElementIsNotElementType()
-                .ToElements()
-                .ToList();
+                .WhereElementIsNotElementType();
+            if (nearTrays != null) hostCollector = hostCollector.WherePasses(new BoundingBoxIntersectsFilter(nearTrays));
+            var hostElements = hostCollector.ToElements().ToList();
 
             if (hostElements.Count == 0)
             {
@@ -140,12 +145,17 @@ namespace RedeliAvad
             }
 
             var hostSolids = new List<(Element Host, Solid Solid)>();
+            var hostBoxes = new List<BoundingBoxXYZ>();
             foreach (var w in hostElements)
             {
                 var s = GetMainSolid(w);
                 if (s == null || s.Volume <= 1e-9) continue;
                 var st = SolidUtils.CreateTransformed(s, linkToHost);
-                if (st != null && st.Volume > 1e-9) hostSolids.Add((w, st));
+                if (st != null && st.Volume > 1e-9)
+                {
+                    hostSolids.Add((w, st));
+                    hostBoxes.Add(SolidBox(st)); // once per wall, not once per tray × wall
+                }
             }
 
             if (hostSolids.Count == 0)
@@ -158,7 +168,6 @@ namespace RedeliAvad
             var newlyPlaced = new List<ElementId>();
             var placed = 0;
             var duplicates = 0;
-            var pointsPlaced = new List<XYZ>();
             var isRound = Shape == OpeningShapeKind.Round;
             var count = isRound ? Math.Max(1, RoundCount) : 1;
 
@@ -176,11 +185,19 @@ namespace RedeliAvad
                 if (!symbol.IsActive) { symbol.Activate(); doc.Regenerate(); }
 
                 // Existing openings of this family (any type) – cross-run duplicate avoidance.
-                var existingPts = GetExistingInstancePoints(doc, symbol);
+                var existingPts = new PointGrid(ProximityTol);
+                foreach (var ep in GetExistingInstancePoints(doc, symbol)) existingPts.Add(ep);
+                var placedGrid = new PointGrid(ProximityTol);
+                var levels = new FilteredElementCollector(doc).OfClass(typeof(Level)).Cast<Level>().ToList();
 
-                foreach (var (tray, traySolid) in traySolids)
+                // The opening index is written once at the end instead of after every opening.
+                OpeningLinkStorage.BeginIndexBatch(doc);
+
+                for (int ti = 0; ti < traySolids.Count; ti++)
                 {
-                    var trayB = ComputeBoundingBox(traySolid);
+                    var tray = traySolids[ti].Tray;
+                    var traySolid = traySolids[ti].Solid;
+                    var trayB = trayBoxes[ti];
                     var trayWidth = GetDoubleParam(tray, "Width");
                     var trayHeight = GetDoubleParam(tray, "Height");
                     var trayWidthMm = double.IsNaN(trayWidth) ? 0.0 : OpeningGeometry.FeetToMm(trayWidth);
@@ -188,10 +205,11 @@ namespace RedeliAvad
                     var trayDir = OpeningGeometry.GetDirection(tray, null);
                     var rowOffsets = PlacementSpec.RowOffsetsMm(trayWidthMm, count, isRound ? RoundDiameterMm : 0.0, RoundGapMm);
 
-                    foreach (var (hostElem, hostS) in hostSolids)
+                    for (int hi = 0; hi < hostSolids.Count; hi++)
                     {
-                        var wallB = ComputeBoundingBox(hostS);
-                        if (!BboxIntersects(trayB, wallB)) continue;
+                        if (!BboxIntersects(trayB, hostBoxes[hi])) continue;
+                        var hostElem = hostSolids[hi].Host;
+                        var hostS = hostSolids[hi].Solid;
 
                         Solid intersect = null;
                         try
@@ -215,24 +233,24 @@ namespace RedeliAvad
                             var spec = BuildSpec(i, count, isRound ? rowOffsets[i] : 0.0);
                             var pt = trayCenter + spec.CenterOffset(trayHeightMm, trayDir);
 
-                            if (SkipDuplicates && pointsPlaced.Any(p => p.DistanceTo(pt) <= ProximityTol))
+                            if (SkipDuplicates && placedGrid.AnyWithin(pt, ProximityTol))
                             {
                                 duplicates++;
                                 continue;
                             }
-                            if (existingPts.Any(p => p.DistanceTo(pt) <= ProximityTol))
+                            if (existingPts.AnyWithin(pt, ProximityTol))
                             {
                                 duplicates++;
                                 continue;
                             }
 
-                            Level level = TryGetElementLevel(doc, tray) ?? TryNearestLevel(doc, pt);
+                            Level level = TryGetElementLevel(doc, tray) ?? NearestLevel(levels, pt);
 
                             var fi = (level != null)
                                 ? doc.Create.NewFamilyInstance(pt, symbol, level, StructuralType.NonStructural)
                                 : doc.Create.NewFamilyInstance(pt, symbol, StructuralType.NonStructural);
 
-                            PlacementHelpers.SetLevelAndOffset(fi, level ?? TryNearestLevel(doc, pt), pt.Z);
+                            PlacementHelpers.SetLevelAndOffset(fi, level ?? NearestLevel(levels, pt), pt.Z);
                             TryRotateToTrayDirection(doc, tray, fi, pt);
 
                             // Width  = tray width  + 2 × width clearance
@@ -266,12 +284,13 @@ namespace RedeliAvad
 
                             newlyPlaced.Add(fi.Id);
                             existingPts.Add(pt);
-                            pointsPlaced.Add(pt);
+                            placedGrid.Add(pt);
                             placed++;
                         }
                     }
                 }
 
+                OpeningLinkStorage.EndIndexBatch(doc);
                 if (placed > 0) SettingsToStore?.SaveToDocument(doc);
 
                 t.Commit();
@@ -408,6 +427,98 @@ namespace RedeliAvad
                 }
             }
             return bb;
+        }
+
+        /// <summary>
+        /// World-axis box of a solid from its own bounding box (8 corners), cheap compared to triangulating
+        /// every face. It is never smaller than the solid, so as a pre-check it can't skip a real crossing.
+        /// </summary>
+        private static BoundingBoxXYZ SolidBox(Solid s)
+        {
+            BoundingBoxXYZ bb = null;
+            try { bb = s.GetBoundingBox(); } catch { }
+            if (bb == null) return ComputeBoundingBox(s);
+            var tf = bb.Transform ?? Transform.Identity;
+            double x0 = double.MaxValue, y0 = double.MaxValue, z0 = double.MaxValue;
+            double x1 = double.MinValue, y1 = double.MinValue, z1 = double.MinValue;
+            for (int i = 0; i < 8; i++)
+            {
+                var c = tf.OfPoint(new XYZ((i & 1) == 0 ? bb.Min.X : bb.Max.X,
+                                           (i & 2) == 0 ? bb.Min.Y : bb.Max.Y,
+                                           (i & 4) == 0 ? bb.Min.Z : bb.Max.Z));
+                x0 = Math.Min(x0, c.X); y0 = Math.Min(y0, c.Y); z0 = Math.Min(z0, c.Z);
+                x1 = Math.Max(x1, c.X); y1 = Math.Max(y1, c.Y); z1 = Math.Max(z1, c.Z);
+            }
+            const double pad = 1e-3; // ~0.3 mm
+            return new BoundingBoxXYZ { Min = new XYZ(x0 - pad, y0 - pad, z0 - pad), Max = new XYZ(x1 + pad, y1 + pad, z1 + pad) };
+        }
+
+        /// <summary>The trays' overall box in link coordinates (with a margin), for a link-side element filter.</summary>
+        private static Outline TraysOutlineInLink(List<BoundingBoxXYZ> boxes, Transform hostToLink)
+        {
+            if (boxes == null || boxes.Count == 0) return null;
+            double x0 = double.MaxValue, y0 = double.MaxValue, z0 = double.MaxValue;
+            double x1 = double.MinValue, y1 = double.MinValue, z1 = double.MinValue;
+            foreach (var b in boxes)
+            {
+                for (int i = 0; i < 8; i++)
+                {
+                    var c = hostToLink.OfPoint(new XYZ((i & 1) == 0 ? b.Min.X : b.Max.X,
+                                                       (i & 2) == 0 ? b.Min.Y : b.Max.Y,
+                                                       (i & 4) == 0 ? b.Min.Z : b.Max.Z));
+                    x0 = Math.Min(x0, c.X); y0 = Math.Min(y0, c.Y); z0 = Math.Min(z0, c.Z);
+                    x1 = Math.Max(x1, c.X); y1 = Math.Max(y1, c.Y); z1 = Math.Max(z1, c.Z);
+                }
+            }
+            const double margin = 1.0; // ~300 mm
+            try { return new Outline(new XYZ(x0 - margin, y0 - margin, z0 - margin), new XYZ(x1 + margin, y1 + margin, z1 + margin)); }
+            catch { return null; }
+        }
+
+        private static Level NearestLevel(List<Level> levels, XYZ pt)
+        {
+            Level best = null; double dMin = double.MaxValue;
+            foreach (var lv in levels)
+            {
+                var d = Math.Abs(lv.Elevation - pt.Z);
+                if (d < dMin) { dMin = d; best = lv; }
+            }
+            return best;
+        }
+
+        /// <summary>Points bucketed in a 3D grid so "is there one within tol?" doesn't scan every point.</summary>
+        private sealed class PointGrid
+        {
+            private readonly double _cell;
+            private readonly Dictionary<(long, long, long), List<XYZ>> _cells = new Dictionary<(long, long, long), List<XYZ>>();
+
+            public PointGrid(double tol) { _cell = Math.Max(tol, 0.05); }
+
+            private (long, long, long) Key(XYZ p) =>
+                ((long)Math.Floor(p.X / _cell), (long)Math.Floor(p.Y / _cell), (long)Math.Floor(p.Z / _cell));
+
+            public void Add(XYZ p)
+            {
+                var k = Key(p);
+                List<XYZ> list;
+                if (!_cells.TryGetValue(k, out list)) { list = new List<XYZ>(); _cells[k] = list; }
+                list.Add(p);
+            }
+
+            public bool AnyWithin(XYZ p, double tol)
+            {
+                var k = Key(p);
+                var r = (long)Math.Ceiling(tol / _cell);
+                for (long dx = -r; dx <= r; dx++)
+                for (long dy = -r; dy <= r; dy++)
+                for (long dz = -r; dz <= r; dz++)
+                {
+                    List<XYZ> list;
+                    if (!_cells.TryGetValue((k.Item1 + dx, k.Item2 + dy, k.Item3 + dz), out list)) continue;
+                    foreach (var q in list) if (q.DistanceTo(p) <= tol) return true;
+                }
+                return false;
+            }
         }
 
         private static bool BboxIntersects(BoundingBoxXYZ a, BoundingBoxXYZ b)

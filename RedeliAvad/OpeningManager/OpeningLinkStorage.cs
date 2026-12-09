@@ -366,10 +366,52 @@ namespace RedeliAvad
             ds.SetEntity(ent);
         }
 
+        // Batch mode: a run that places many openings keeps the index in memory and writes it once.
+        private static Document _batchDoc;
+        private static List<OpeningIndexEntry> _batchEntries;
+
+        /// <summary>Starts keeping index changes in memory (inside a transaction). Pair with <see cref="EndIndexBatch"/>.</summary>
+        public static void BeginIndexBatch(Document doc)
+        {
+            _batchDoc = doc;
+            _batchEntries = ReadIndexEntries(doc);
+        }
+
+        /// <summary>Writes the batched index (if anything was batched) and leaves batch mode.</summary>
+        public static void EndIndexBatch(Document doc)
+        {
+            var entries = _batchEntries;
+            var batchDoc = _batchDoc;
+            _batchDoc = null;
+            _batchEntries = null;
+            if (entries != null && batchDoc != null && batchDoc.Equals(doc) && _batchDirty)
+                WriteIndexEntries(doc, entries);
+            _batchDirty = false;
+        }
+
+        private static bool _batchDirty;
+
+        /// <summary>Leaves batch mode without writing (the transaction was rolled back or failed).</summary>
+        public static void AbortIndexBatch()
+        {
+            _batchDoc = null;
+            _batchEntries = null;
+            _batchDirty = false;
+        }
+
+        private static bool InBatch(Document doc) => _batchEntries != null && _batchDoc != null && _batchDoc.Equals(doc);
+
         /// <summary>Adds or replaces one entry. Caller must have an open transaction.</summary>
         public static void AddOrUpdateIndexEntry(Document doc, OpeningIndexEntry entry)
         {
             if (entry == null || string.IsNullOrEmpty(entry.OpeningUniqueId)) return;
+            if (InBatch(doc))
+            {
+                _batchEntries.RemoveAll(x => x.OpeningUniqueId == entry.OpeningUniqueId);
+                _batchEntries.Add(entry);
+                _batchDirty = true;
+                return;
+            }
             var entries = ReadIndexEntries(doc);
             entries.RemoveAll(x => x.OpeningUniqueId == entry.OpeningUniqueId);
             entries.Add(entry);
@@ -380,6 +422,11 @@ namespace RedeliAvad
         public static void RemoveIndexEntry(Document doc, string openingUniqueId)
         {
             if (string.IsNullOrEmpty(openingUniqueId)) return;
+            if (InBatch(doc))
+            {
+                if (_batchEntries.RemoveAll(x => x.OpeningUniqueId == openingUniqueId) > 0) _batchDirty = true;
+                return;
+            }
             var entries = ReadIndexEntries(doc);
             if (entries.RemoveAll(x => x.OpeningUniqueId == openingUniqueId) > 0)
                 WriteIndexEntries(doc, entries);
