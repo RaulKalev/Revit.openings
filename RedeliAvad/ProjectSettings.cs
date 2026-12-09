@@ -42,6 +42,19 @@ namespace RedeliAvad
 
         public OpeningShapeKind Shape { get; set; } = OpeningShapeKind.Rectangular;
 
+        /// <summary>Linked elements that get openings. Older settings have none of these: all on.</summary>
+        public bool HostWalls { get; set; } = true;
+        public bool HostBeams { get; set; } = true;
+        public bool HostFloors { get; set; } = true;
+        public bool HostOther { get; set; } = true;
+
+        [JsonIgnore]
+        public HostKinds Hosts =>
+            (HostWalls ? HostKinds.Walls : HostKinds.None) |
+            (HostBeams ? HostKinds.Beams : HostKinds.None) |
+            (HostFloors ? HostKinds.Floors : HostKinds.None) |
+            (HostOther ? HostKinds.Other : HostKinds.None);
+
         /// <summary>Use the family chosen in Settings instead of the built-in Ava / Ava_Umar.</summary>
         public bool UseCustomFamily { get; set; }
         public string CustomFamilyName { get; set; }

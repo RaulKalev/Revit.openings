@@ -404,13 +404,11 @@ namespace RedeliAvad
                     ElementTransformUtils.MoveElement(doc, opening.Id, delta);
             }
 
-            // 2) Resize to source size + clearance.
-            if (p.TargetWidthMm > 0.1)
-                OpeningGeometry.SetDoubleParam(opening, "Width", OpeningGeometry.MmToFeet(p.TargetWidthMm));
-            if (p.TargetHeightMm > 0.1)
-                OpeningGeometry.SetDoubleParam(opening, "Height", OpeningGeometry.MmToFeet(p.TargetHeightMm));
-            if (p.TargetDepthMm > 0.1)
-                OpeningGeometry.SetDoubleParam(opening, "Depth", OpeningGeometry.MmToFeet(p.TargetDepthMm));
+            // 2) Resize to source size + clearance (vertical openings map the sizes onto the family's box).
+            OpeningGeometry.SetOpeningSize(opening, PlacementSpec.TryParse(rec.Notes),
+                p.TargetWidthMm > 0.1 ? OpeningGeometry.MmToFeet(p.TargetWidthMm) : 0.0,
+                p.TargetHeightMm > 0.1 ? OpeningGeometry.MmToFeet(p.TargetHeightMm) : 0.0,
+                p.TargetDepthMm > 0.1 ? OpeningGeometry.MmToFeet(p.TargetDepthMm) : 0.0);
 
             // 3) Refresh the stored snapshot: post-fix state becomes the new baseline.
             Transform st, ht; string e1, e2;
@@ -473,16 +471,10 @@ namespace RedeliAvad
 
             PlacementHelpers.SetLevelAndOffset(fi, level, p.TargetCenter.Z);
 
-            // Orient along the source run direction (plan angle), like the original placement.
-            var dir = OpeningGeometry.GetDirection(source, st);
-            if (dir != null && Math.Abs(dir.Z) < 0.99)
-            {
-                var angle = Math.Atan2(dir.Y, dir.X);
-                var axis = Line.CreateBound(p.TargetCenter, p.TargetCenter + XYZ.BasisZ);
-                try { ElementTransformUtils.RotateElement(doc, fi.Id, axis, angle); } catch { }
-            }
-
+            // Orient to the source like the original placement (run direction, or across a riser's width).
             var spec = PlacementSpec.TryParse(p.Placement);
+            OpeningGeometry.OrientOpening(doc, fi, p.TargetCenter, source, st, spec);
+
             var wFt = OpeningGeometry.MmToFeet(p.TargetWidthMm > 0.1 ? p.TargetWidthMm : 100);
             var hFt = OpeningGeometry.MmToFeet(p.TargetHeightMm > 0.1 ? p.TargetHeightMm : 100);
             var dFt = OpeningGeometry.MmToFeet(p.TargetDepthMm > 0.1 ? p.TargetDepthMm : 100);
@@ -491,12 +483,7 @@ namespace RedeliAvad
                 // Round openings take their size from the type (Diameeter).
                 wFt = hFt = OpeningGeometry.MmToFeet(spec.DiameterMm);
             }
-            else
-            {
-                OpeningGeometry.SetDoubleParam(fi, "Width", wFt);
-                OpeningGeometry.SetDoubleParam(fi, "Height", hFt);
-            }
-            OpeningGeometry.SetDoubleParam(fi, "Depth", dFt);
+            OpeningGeometry.SetOpeningSize(fi, spec, wFt, hFt, dFt);
 
             // Old index entry out, fresh record + entry in.
             OpeningLinkStorage.RemoveIndexEntry(doc, p.OpeningUniqueId);
@@ -601,13 +588,14 @@ namespace RedeliAvad
             if (spec == null) spec = new PlacementSpec { Shape = OpeningShapeKind.Rectangular, Alignment = OpeningAlignment.Center, BottomMm = rec.ClearanceHeightMm };
             var wasBottom = spec.Alignment == OpeningAlignment.Bottom;
             if (r.Alignment.HasValue) spec.Alignment = r.Alignment.Value;
+            if (spec.Vertical) spec.Alignment = OpeningAlignment.Center; // nothing is "below" a riser
             spec.TopMm = clrH;
             spec.BottomMm = spec.Alignment == OpeningAlignment.Center
                 ? clrH
                 : Math.Max(0.0, r.BelowMm ?? (wasBottom ? spec.BottomMm : 0.0));
 
             var center = OpeningValidationService.ExpectedCenter(source, st, host, ht, spec, srcH, dir);
-            var depthNow = rec.OpeningDepthMm > 0.1 ? rec.OpeningDepthMm : OpeningGeometry.FeetToMm(GetParamFt(fi, "Depth"));
+            var depthNow = rec.OpeningDepthMm > 0.1 ? rec.OpeningDepthMm : OpeningGeometry.FeetToMm(GetDepthFt(fi, spec));
             // Depth = wall thickness + clearance on both faces: swap the old clearance for the new one.
             var depthMm = Math.Max(1.0, depthNow - 2.0 * rec.ClearanceDepthMm + 2.0 * clrD);
 
@@ -629,11 +617,14 @@ namespace RedeliAvad
             return ok;
         }
 
-        private static double GetParamFt(Element e, string name)
+        /// <summary>Opening depth through the host (vertical rectangles keep it in Height).</summary>
+        private static double GetDepthFt(FamilyInstance fi, PlacementSpec spec)
         {
-            var p = e.LookupParameter(name);
-            return p != null && p.StorageType == StorageType.Double ? p.AsDouble() : 0.0;
+            double w, h, d;
+            OpeningGeometry.ReadOpeningSize(fi, spec, out w, out h, out d);
+            return double.IsNaN(d) ? 0.0 : d;
         }
+
 
         /// <summary>
         /// Rebuilds the openings of one crossing: used for round rows (new diameter / count) and for shape changes
@@ -646,7 +637,8 @@ namespace RedeliAvad
             var wasRound = spec0 != null && spec0.IsRound;
             var shape = r.Shape ?? (wasRound ? OpeningShapeKind.Round : OpeningShapeKind.Rectangular);
             var round = shape == OpeningShapeKind.Round;
-            var alignment = r.Alignment ?? (spec0 != null ? spec0.Alignment : OpeningAlignment.Center);
+            var vertical = spec0 != null && spec0.Vertical;
+            var alignment = vertical ? OpeningAlignment.Center : r.Alignment ?? (spec0 != null ? spec0.Alignment : OpeningAlignment.Center);
             var wasBottom = spec0 != null && spec0.Alignment == OpeningAlignment.Bottom;
 
             var clrW = r.ClearanceWidthMm ?? rec.ClearanceMm;
@@ -656,11 +648,11 @@ namespace RedeliAvad
             var d = r.DiameterMm ?? (wasRound ? spec0.DiameterMm : 110.0);
             var n = round ? Math.Max(1, r.Count ?? (wasRound ? spec0.Count : 1)) : 1;
 
-            var wallMm = (rec.OpeningDepthMm > 0.1 ? rec.OpeningDepthMm : OpeningGeometry.FeetToMm(GetParamFt(live[0], "Depth"))) - 2.0 * rec.ClearanceDepthMm;
+            var wallMm = (rec.OpeningDepthMm > 0.1 ? rec.OpeningDepthMm : OpeningGeometry.FeetToMm(GetDepthFt(live[0], spec0))) - 2.0 * rec.ClearanceDepthMm;
             var depthMm = Math.Max(1.0, wallMm + 2.0 * clrD);
 
             FamilySymbol symbol;
-            if (round) symbol = BuiltInFamilies.GetRoundSymbol(doc, d);
+            if (round) symbol = BuiltInFamilies.GetRoundSymbol(doc, d, vertical);
             else if (!wasRound && live[0].Symbol != null) symbol = live[0].Symbol; // keep the user's own rectangular family
             else symbol = BuiltInFamilies.GetRectSymbol(doc);
             if (symbol == null)
@@ -686,6 +678,7 @@ namespace RedeliAvad
                 {
                     Shape = shape,
                     Alignment = alignment,
+                    Vertical = vertical,
                     TopMm = clrH,
                     BottomMm = alignment == OpeningAlignment.Bottom ? below : clrH,
                     DiameterMm = round ? d : 0.0,
@@ -713,23 +706,12 @@ namespace RedeliAvad
                 : doc.Create.NewFamilyInstance(center, symbol, StructuralType.NonStructural);
             PlacementHelpers.SetLevelAndOffset(fi, level, center.Z);
 
-            var dir = OpeningGeometry.GetDirection(source, st);
-            if (dir != null && Math.Abs(dir.Z) < 0.99)
-            {
-                var angle = Math.Atan2(dir.Y, dir.X);
-                var axis = Line.CreateBound(center, center + XYZ.BasisZ);
-                try { ElementTransformUtils.RotateElement(doc, fi.Id, axis, angle); } catch { }
-            }
+            OpeningGeometry.OrientOpening(doc, fi, center, source, st, spec);
 
             var wFt = OpeningGeometry.MmToFeet(widthMm);
             var hFt = OpeningGeometry.MmToFeet(heightMm);
             var dFt = OpeningGeometry.MmToFeet(depthMm);
-            if (spec == null || !spec.IsRound)
-            {
-                OpeningGeometry.SetDoubleParam(fi, "Width", wFt);
-                OpeningGeometry.SetDoubleParam(fi, "Height", hFt);
-            }
-            OpeningGeometry.SetDoubleParam(fi, "Depth", dFt);
+            OpeningGeometry.SetOpeningSize(fi, spec, wFt, hFt, dFt);
 
             OpeningLinkStorage.SaveNewLink(doc, fi, source, host, hostLink, center, wFt, hFt, dFt,
                 OpeningGeometry.MmToFeet(clrWmm), OpeningGeometry.MmToFeet(clrHmm), OpeningGeometry.MmToFeet(clrDmm), spec);

@@ -30,6 +30,11 @@ namespace RedeliAvad
         public double DiameterMm { get; set; }
         public int Count { get; set; } = 1;
         public int Index { get; set; }
+        /// <summary>
+        /// The tray goes up/down through a slab: the opening is centred on the tray (no bottom alignment) and its
+        /// row runs across the tray width. Serialized as ";ax=v" (absent = horizontal, as in older versions).
+        /// </summary>
+        public bool Vertical { get; set; }
 
         public bool IsRound => Shape == OpeningShapeKind.Round;
 
@@ -40,9 +45,17 @@ namespace RedeliAvad
         /// <summary>
         /// Offset of the opening centre from the tray centre at the wall, in host coordinates.
         /// trayDirection may be null (fittings): the sideways offset is then skipped.
+        /// Vertical openings: no height offset, and the row runs along <paramref name="widthDirection"/>.
         /// </summary>
-        public XYZ CenterOffset(double trayHeightMm, XYZ trayDirection)
+        public XYZ CenterOffset(double trayHeightMm, XYZ trayDirection, XYZ widthDirection = null)
         {
+            if (Vertical)
+            {
+                var w = widthDirection != null ? new XYZ(widthDirection.X, widthDirection.Y, 0) : null;
+                if (w == null || w.GetLength() < 1e-6 || Math.Abs(LateralMm) < 1e-6) return XYZ.Zero;
+                return w.Normalize() * OpeningGeometry.MmToFeet(LateralMm);
+            }
+
             double dzMm;
             if (IsRound)
             {
@@ -100,7 +113,8 @@ namespace RedeliAvad
                    ";lat=" + LateralMm.ToString("0.###", c) +
                    ";d=" + DiameterMm.ToString("0.###", c) +
                    ";n=" + Count.ToString(c) +
-                   ";i=" + Index.ToString(c);
+                   ";i=" + Index.ToString(c) +
+                   (Vertical ? ";ax=v" : "");
         }
 
         /// <summary>Null when the text is empty or not a spec (openings from older versions).</summary>
@@ -128,6 +142,7 @@ namespace RedeliAvad
                         case "d": if (double.TryParse(v, NumberStyles.Float, c, out d)) spec.DiameterMm = d; break;
                         case "n": if (int.TryParse(v, NumberStyles.Integer, c, out n)) spec.Count = n; break;
                         case "i": if (int.TryParse(v, NumberStyles.Integer, c, out n)) spec.Index = n; break;
+                        case "ax": spec.Vertical = v == "v"; break;
                     }
                 }
                 return spec;
